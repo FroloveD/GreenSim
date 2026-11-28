@@ -116,7 +116,8 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c ? '✅ ' : '❌ ') +
     if (balconyCard) balconyCard.click();
     startGame(); VG.freeze(true);
     const balcony = {profile:world.profile, area:world.area, campaign:!!world.camp};
-    if (hobbyCard) hobbyCard.click();
+    const currentHobbyCard = document.querySelector('#profilePick [data-profile="hobby"]');
+    if (currentHobbyCard) currentHobbyCard.click();
     startGame(); VG.freeze(true);
     const hobby = {profile:world.profile, area:world.area, campaign:!!world.camp};
     return {ids, balcony, hobby};
