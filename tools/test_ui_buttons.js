@@ -104,6 +104,57 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c ? '✅ ' : '❌ ') +
      'письмо открывается с первого нажатия', btnTest.modalOpen ? 'модалка открыта' : 'не открылась');
   ok(!btnTest.hoverTransform, 'наведение не сдвигает кнопку (нет transform в :hover)', btnTest.hoverTransform || 'чисто');
 
+  // ---------- свободный режим: балкон и хобби 20 м² доступны как стартовые профили ----------
+  const modes = await page.evaluate(()=>{
+    document.getElementById('start').classList.add('on');
+    buildStart();
+    document.querySelector('[data-camp="0"]').click();
+    const profiles = [...document.querySelectorAll('#profilePick [data-profile]')];
+    const ids = profiles.map(e=>e.dataset.profile);
+    const balconyCard = profiles.find(e=>e.dataset.profile==='balcony');
+    const hobbyCard = profiles.find(e=>e.dataset.profile==='hobby');
+    if (balconyCard) balconyCard.click();
+    startGame(); VG.freeze(true);
+    const balcony = {profile:world.profile, area:world.area, campaign:!!world.camp};
+    if (hobbyCard) hobbyCard.click();
+    startGame(); VG.freeze(true);
+    const hobby = {profile:world.profile, area:world.area, campaign:!!world.camp};
+    return {ids, balcony, hobby};
+  });
+  ok(modes.ids.includes('balcony') && modes.ids.includes('hobby'),
+     'в свободном режиме доступны профили «Балкон» и «Хобби»', modes.ids.join(', '));
+  ok(modes.balcony.profile==='balcony' && modes.balcony.area===4 && !modes.balcony.campaign,
+     'балкон запускается как свободный сезон, не как кампания', JSON.stringify(modes.balcony));
+  ok(modes.hobby.profile==='hobby' && modes.hobby.area===20 && !modes.hobby.campaign,
+     'профиль «Хобби» запускается на 20 м²', JSON.stringify(modes.hobby));
+
+  // ---------- звук: все панели синхронны, настройки сохраняются после перезагрузки ----------
+  const soundControls = await page.evaluate(()=>{
+    VG.page('settings'); renderSettings();
+    SFX.setOn(false); SFX.setVol(0.35); SFX.setPreset('rain'); syncSoundControls();
+    const pressed = ['menuSoundToggle','settingsSoundToggle','btnSoundToggle','btnSndSet']
+      .map(id=>document.getElementById(id)?.getAttribute('aria-pressed'));
+    return {
+      pressed,
+      menuPreset:document.getElementById('menuSoundPreset')?.value,
+      settingsPreset:document.getElementById('settingsSoundPreset')?.value,
+      gamePreset:document.getElementById('sndPreset')?.value,
+      volume:document.getElementById('sndVol')?.value,
+      stored:JSON.parse(localStorage.getItem('vg_sound_v1')||'{}')
+    };
+  });
+  ok(soundControls.pressed.length===4 && soundControls.pressed.every(v=>v==='false'),
+     'выключение звука синхронизирует меню, настройки и панель игры', soundControls.pressed.join(','));
+  ok(soundControls.menuPreset==='rain' && soundControls.settingsPreset==='rain' &&
+     soundControls.gamePreset==='rain' && soundControls.volume==='35',
+     'пресет и громкость синхронизируются во всех панелях',
+     [soundControls.menuPreset,soundControls.settingsPreset,soundControls.gamePreset,soundControls.volume].join(' / '));
+  await page.reload({ waitUntil:'domcontentloaded' });
+  await page.waitForTimeout(500);
+  const soundRestored = await page.evaluate(()=>({on:SFX.on,vol:SFX.vol,preset:SFX.preset}));
+  ok(soundRestored.on===false && Math.abs(soundRestored.vol-0.35)<0.001 && soundRestored.preset==='rain',
+     'выключение, громкость и пресет звука сохраняются после перезапуска', JSON.stringify(soundRestored));
+
   ok(errs.length === 0, 'ошибок в консоли нет', errs.join(' | ') || 'чисто');
   await b.close();
   console.log(fails ? `\nПРОВАЛЕНО: ${fails}` : '\nКнопки и стартовый экран в порядке');
