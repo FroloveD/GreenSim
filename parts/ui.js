@@ -406,7 +406,7 @@ function applyLoadedWorld(pack, silent){
     setTimeout(()=>toast(`Пока вас не было ${hh}: ${away.kg>=0.5?'собрано '+num(away.kg)+' кг · ':''}баланс ${away.money>=0?'+':''}${money(away.money)}`), 700);
   }
   cam.plant = 0; cam.mode = 'free'; speed = 1; acc = 0; paused = false; endShown = false; fc = null;
-  document.querySelectorAll('.spd').forEach(b=>b.classList.toggle('on', b.dataset.s==='1'));
+  document.querySelectorAll('.spd').forEach(b=>b.classList.toggle('on', b.dataset.s===String(speed)));
   $('tutor').classList.remove('on');
   $('start').classList.remove('on');
   $('campaignPrologue').classList.remove('on');
@@ -666,7 +666,7 @@ function startGame(){
   world.tutorialCompleted = false;
   world.tutorialStep = 0;
   tutorStep = 0; tutorDone = !world.tutorialEnabled; resetTutorFlags();
-  cam.plant = 0; cam.mode = 'free'; paused = false; speed = 1;
+  cam.plant = 0; cam.mode = 'free'; paused = false; speed = pending.campaign ? 4 : 1;
   acc = 0; lastT = performance.now(); endShown = false; fc = null;
   $('start').classList.remove('on');
   $('mainMenu').classList.remove('on'); $('mainSettings').classList.remove('on');
