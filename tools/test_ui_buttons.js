@@ -104,6 +104,18 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c ? '✅ ' : '❌ ') +
      'письмо открывается с первого нажатия', btnTest.modalOpen ? 'модалка открыта' : 'не открылась');
   ok(!btnTest.hoverTransform, 'наведение не сдвигает кнопку (нет transform в :hover)', btnTest.hoverTransform || 'чисто');
 
+  // ---------- скорость старта кампании и свободного режима ----------
+  const campaignSpeed = await page.evaluate(()=>{
+    document.getElementById('start').classList.add('on');
+    buildStart();
+    document.querySelector('[data-camp="1"]').click();
+    startGame(); VG.freeze(true);
+    return {speed:VG.speed, active:document.querySelector('.spd.on')?.dataset.s||null,
+            profile:world.profile, tutorial:world.tutorialEnabled};
+  });
+  ok(campaignSpeed.speed===4 && campaignSpeed.active==='4',
+     'кампания начинается на 4× и подсвечивает правильную скорость', JSON.stringify(campaignSpeed));
+
   // ---------- свободный режим: балкон и хобби 20 м² доступны как стартовые профили ----------
   const modes = await page.evaluate(()=>{
     document.getElementById('start').classList.add('on');
