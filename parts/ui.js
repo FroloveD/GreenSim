@@ -2785,7 +2785,15 @@ document.addEventListener('visibilitychange', ()=>{
 (function initControlDock(){
   const dock=$('controlDock'), grip=$('dockGrip'), rotate=$('dockRotate'), viewToggle=$('dockViewToggle');
   if(!dock||!grip||!rotate)return;
-  if(viewToggle){viewToggle.addEventListener('click',()=>{const open=!dock.classList.contains('view-open');dock.classList.toggle('view-open',open);viewToggle.setAttribute('aria-expanded',String(open));viewToggle.title=open?'Скрыть режимы вида':'Показать режимы вида';});}
+  if(viewToggle){viewToggle.addEventListener('click',e=>{
+    // Эта кнопка управляет только раскрытием списка ракурсов.
+    // Не даём событию попасть в обработчики панели/сворачивания контейнеров.
+    e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+    const open=!dock.classList.contains('camera-views-expanded');
+    dock.classList.toggle('camera-views-expanded',open);
+    viewToggle.setAttribute('aria-expanded',String(open));
+    viewToggle.title=open?'Скрыть режимы вида':'Показать режимы вида';
+  },true);}
   const KEY='greensim.controlDock.v2';
   const LEGACY_KEY='greensim.controlDock.v1';
   const isMobile=()=>window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
@@ -2868,13 +2876,20 @@ document.addEventListener('visibilitychange', ()=>{
     drag=null;dock.classList.remove('is-dragging');clampPos();persist();
   };
   grip.style.touchAction='none';
+  grip.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();},true);
   grip.addEventListener('pointerdown',e=>{
     if(e.isPrimary===false||(e.button!==undefined&&e.button!==0))return;
+    e.preventDefault();e.stopPropagation();
     beginDrag(e);
-  });
-  grip.addEventListener('pointermove',moveDrag);
-  grip.addEventListener('pointerup',stopDrag);
-  grip.addEventListener('pointercancel',stopDrag);
+  },{capture:true});
+  // Слушаем движение на document: прокрутка/перестроение flex-панели
+  // не должны лишать нас pointermove, даже если браузер меняет hit target.
+  document.addEventListener('pointermove',e=>{
+    if(!drag||drag.pointerId!==e.pointerId)return;
+    e.preventDefault();moveDrag(e);
+  },{capture:true,passive:false});
+  document.addEventListener('pointerup',e=>stopDrag(e),true);
+  document.addEventListener('pointercancel',e=>stopDrag(e),true);
   grip.addEventListener('lostpointercapture',()=>{if(drag)stopDrag({pointerId:drag.pointerId});});
 
   // Первая раскладка выполняется после того, как меню скрыто и игровая
