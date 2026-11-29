@@ -1342,6 +1342,18 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
       z-index:30!important;cursor:grab!important}
   }
 
+
+  /* Mobile first-frame layout + reliable drag handle. Keep sound controls
+     in Settings and the in-game toolbar; the start menu has no sound widget. */
+  @media(max-width:720px){
+    #center>.controlDock{pointer-events:auto!important}
+    #center>.controlDock>.dockGrip{
+      pointer-events:auto!important;position:sticky!important;top:0!important;
+      z-index:100!important;touch-action:none!important;user-select:none!important;
+      -webkit-user-select:none!important;-webkit-touch-callout:none;
+    }
+    #center>.controlDock.is-dragging{overflow:hidden!important}
+  }
 </style>
 </head>
 <body>
@@ -8476,46 +8488,87 @@ document.addEventListener('visibilitychange', ()=>{
     setOrientation(dock.dataset.orientation==='vertical'?'horizontal':'vertical');
     requestAnimationFrame(()=>{clampPos();persist();});
   });
+  // Единая Pointer Events-модель для мыши, пера и пальца. Раньше touch
+  // проходил отдельным путём через touchstart/touchmove; на части мобильных
+  // браузеров жест отменялся прокручиваемым родителем и drag не начинался.
   let drag=null;
-  const beginDrag=(x,y,pointerId)=>{
+  const beginDrag=(e)=>{
     const r=dock.getBoundingClientRect();
-    drag={x,y,left:r.left,top:r.top,pointerId};
+    if(!r.width||!r.height)return;
+    drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,pointerId:e.pointerId};
     dock.style.bottom='auto';
     dock.classList.add('is-dragging');
-  };
-  const moveDrag=(x,y)=>{
-    if(!drag)return;
-    const r=dock.getBoundingClientRect(),pad=6;
-    const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,drag.left+x-drag.x));
-    const top=Math.max(6,Math.min(window.innerHeight-r.height-6,drag.top+y-drag.y));
-    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.bottom='auto';dock.style.transform='none';
-  };
-  const stopDrag=()=>{
-    if(!drag)return;
-    drag=null;dock.classList.remove('is-dragging');clampPos();persist();
-  };
-  // Мышь/стилус: слушаем перемещение на document, чтобы не терять drag за пределами ручки.
-  grip.addEventListener('pointerdown',e=>{
-    if(e.pointerType==='touch'||(e.button!==undefined&&e.button!==0))return;
-    beginDrag(e.clientX,e.clientY,e.pointerId);
     try{grip.setPointerCapture(e.pointerId);}catch(_){}
     e.preventDefault();
+    e.stopPropagation();
+  };
+  const moveDrag=(e)=>{
+    if(!drag||drag.pointerId!==e.pointerId)return;
+    const r=dock.getBoundingClientRect(),pad=6;
+    const vh=window.visualViewport?.height||window.innerHeight;
+    const vw=window.visualViewport?.width||window.innerWidth;
+    const left=Math.max(pad,Math.min(vw-r.width-pad,drag.left+e.clientX-drag.x));
+    const top=Math.max(pad,Math.min(vh-r.height-pad,drag.top+e.clientY-drag.y));
+    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.right='auto';
+    dock.style.bottom='auto';dock.style.transform='none';
+    e.preventDefault();
+  };
+  const stopDrag=(e)=>{
+    if(!drag||e.pointerId!==undefined&&drag.pointerId!==e.pointerId)return;
+    drag=null;dock.classList.remove('is-dragging');clampPos();persist();
+  };
+  grip.style.touchAction='none';
+  grip.addEventListener('pointerdown',e=>{
+    if(e.isPrimary===false||(e.button!==undefined&&e.button!==0))return;
+    beginDrag(e);
   });
-  document.addEventListener('pointermove',e=>{if(drag&&drag.pointerId===e.pointerId)moveDrag(e.clientX,e.clientY);});
-  document.addEventListener('pointerup',e=>{if(drag&&drag.pointerId===e.pointerId)stopDrag();});
-  document.addEventListener('pointercancel',e=>{if(drag&&drag.pointerId===e.pointerId)stopDrag();});
-  // Touch: prevent native scrolling only while the user grabs the handle.
-  grip.addEventListener('touchstart',e=>{
-    if(!e.touches||!e.touches.length)return;
-    const t=e.touches[0];beginDrag(t.clientX,t.clientY,'touch');e.preventDefault();
-  },{passive:false});
-  document.addEventListener('touchmove',e=>{
-    if(!drag||drag.pointerId!=='touch'||!e.touches||!e.touches.length)return;
-    const t=e.touches[0];moveDrag(t.clientX,t.clientY);e.preventDefault();
-  },{passive:false});
-  document.addEventListener('touchend',()=>{if(drag&&drag.pointerId==='touch')stopDrag();});
-  document.addEventListener('touchcancel',()=>{if(drag&&drag.pointerId==='touch')stopDrag();});
-  window.addEventListener('resize',()=>{if(isMobile()){setOrientation('vertical');dock.style.left='6px';dock.style.bottom='auto';}if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}});
+  grip.addEventListener('pointermove',moveDrag);
+  grip.addEventListener('pointerup',stopDrag);
+  grip.addEventListener('pointercancel',stopDrag);
+  grip.addEventListener('lostpointercapture',()=>{if(drag)stopDrag({pointerId:drag.pointerId});});
+
+  // Первая раскладка выполняется после того, как меню скрыто и игровая
+  // страница получила реальные размеры. При старте PWA её viewport может
+  // измениться уже после первого кадра; раньше dock измерялся скрытым.
+  const syncMobileDockLayout=()=>{
+    if(!isMobile()||!document.getElementById('page-greenhouse')?.classList.contains('on'))return;
+    const topbar=document.getElementById('top');
+    const topbarRect=topbar?.getBoundingClientRect();
+    const vv=window.visualViewport;
+    const vh=vv?.height||window.innerHeight;
+    const vw=vv?.width||window.innerWidth;
+    const safeTop=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
+    const top=Math.max(6,(topbarRect?.bottom||104)+8+safeTop);
+    const bottomReserve=64+(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'))||0);
+    const maxH=Math.max(120,vh-top-bottomReserve);
+    setOrientation('vertical');
+    dock.style.position='fixed';dock.style.left='6px';dock.style.right='auto';
+    dock.style.top=top+'px';dock.style.bottom='auto';dock.style.transform='none';
+    dock.style.width='48px';dock.style.minWidth='48px';dock.style.maxWidth='48px';
+    dock.style.height='auto';dock.style.maxHeight=maxH+'px';
+    dock.style.zIndex='75';
+    dock.style.pointerEvents='auto';
+    if(vw<360)dock.style.width=dock.style.minWidth=dock.style.maxWidth='46px';
+  };
+  const scheduleMobileDockLayout=()=>{
+    requestAnimationFrame(()=>requestAnimationFrame(syncMobileDockLayout));
+  };
+  window.addEventListener('resize',()=>{
+    if(isMobile())setOrientation('vertical');
+    scheduleMobileDockLayout();
+    if(!isMobile()&&dock.style.left)requestAnimationFrame(()=>{clampPos();persist();});
+  });
+  window.addEventListener('pageshow',scheduleMobileDockLayout);
+  window.addEventListener('load',scheduleMobileDockLayout);
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',scheduleMobileDockLayout);
+    window.visualViewport.addEventListener('scroll',scheduleMobileDockLayout);
+  }
+  const gamePage=document.getElementById('page-greenhouse');
+  if(gamePage&&'MutationObserver'in window){
+    new MutationObserver(scheduleMobileDockLayout).observe(gamePage,{attributes:true,attributeFilter:['class']});
+  }
+  scheduleMobileDockLayout();
 })();
 
 /* ---------------- запуск ---------------- */
