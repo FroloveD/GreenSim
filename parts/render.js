@@ -112,15 +112,6 @@ function buildView(){
     const S = Math.min(W/5.4, H/4.6)*cam.zoom;
     return {ortho:true, kind:'top', S, cx:2, cy:1.5};
   }
-  if (cam.mode === 'front'){
-    // Масштаб вписывает теплицу по ширине, но вертикальная привязка идёт к кроне,
-    // а не к крыше: при приближении растение остаётся в центре кадра.
-    const S = Math.min(W/5.4, (H*0.80)/3.5)*cam.zoom;
-    const focusY = Math.max(0.5, Math.min(C.ridgeY||1.6,
-      plantBaseY(world) + 0.06 + p.nPhy*C.internode*0.8)*0.55);
-    const baseY = H*0.54 + focusY*S;
-    return {ortho:true, kind:'front', S, cx:2, baseY};
-  }
   const pp = clamp(cam.pitch, PITCH_MIN, PITCH_MAX);
   const d = cam.dist/cam.zoom;
   if (cam.mode === 'bed'){
@@ -516,23 +507,7 @@ function drawScene(){
             {x:CFG.floorW,y:CFG.ridgeY,z:CFG.floorD/2},{x:CFG.floorW,y:CFG.eaveY,z:0}],
            'rgba(160,215,240,.04)','#0a0806',2.2);
     }
-  } else if (_view.kind === 'front'){
-    // разрез: контур теплицы и уровень грунта
-    ctx.beginPath();
-    const A=project({x:0,y:0,z:0}), B=project({x:CFG.floorW,y:0,z:0});
-    ctx.moveTo(A.x,A.y); ctx.lineTo(B.x,B.y);
-    ctx.strokeStyle='rgba(122,216,160,.35)'; ctx.lineWidth=1.5; ctx.stroke();
-    const R=project({x:CFG.floorW/2,y:CFG.ridgeY,z:0}), L=project({x:0,y:CFG.eaveY,z:0}), Rr=project({x:CFG.floorW,y:CFG.eaveY,z:0});
-    ctx.beginPath(); ctx.moveTo(L.x,L.y); ctx.lineTo(R.x,R.y); ctx.lineTo(Rr.x,Rr.y);
-    ctx.strokeStyle='rgba(160,220,240,.28)'; ctx.stroke();
-    // шкала высоты
-    for (let h=0; h<=3; h++){
-      const q = project({x:0,y:h,z:0});
-      ctx.fillStyle='rgba(122,216,160,.5)'; ctx.font='9px ui-monospace,monospace';
-      ctx.fillText(h+' м', q.x-30, q.y+3);
-      line3({x:0,y:h,z:0},{x:0.08,y:h,z:0},'rgba(122,216,160,.4)',1);
-    }
-  } else if (orthoTop){
+  } else if (orthoTop){  } else if (orthoTop){
     // план: сетка 1 м и подписи рядов
     ctx.strokeStyle='rgba(122,216,160,.08)'; ctx.lineWidth=1;
     for (let x=0;x<=CFG.floorW;x++) line3({x,y:0,z:0},{x,y:0,z:CFG.floorD},'rgba(122,216,160,.09)',1);
@@ -569,7 +544,7 @@ function drawScene(){
 
   // подпись камеры
   ctx.fillStyle='rgba(122,216,160,.35)'; ctx.font='10px ui-monospace,monospace';
-  const lbl = {top:'вид сверху · ортопроекция', front:'фронт · разрез', bed:'фокус: грядка', plant:'фокус: растение #'+(cam.plant+1), free:'свободное вращение'}[cam.mode];
+  const lbl = {top:'вид сверху · ортопроекция', bed:'фокус: грядка', plant:'фокус: растение #'+(cam.plant+1), free:'свободное вращение'}[cam.mode];
   ctx.fillText(lbl, 14, H-14);
 }
 
