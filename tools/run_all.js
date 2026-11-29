@@ -31,6 +31,7 @@ const SUITE = [
   { n:'таймеры: свет, полив, CO₂, автопилот', f:'tools/test_auto.js',  browser:true },
   { n:'интерфейс: плашки и неподвижный столбец', f:'tools/test_ui_stable.js', browser:true, slow:true },
   { n:'кнопки, почта, стартовый экран (место/дата)', f:'tools/test_ui_buttons.js', browser:true },
+  { n:'PWA: прокрутка главного меню', f:'tools/test_menu_scroll.js', browser:true },
   { n:'деньги: копейки и баки',            f:'tools/check_money.js',  browser:true },
   { n:'CO₂ и задания без оборудования',    f:'tools/check_co2gate.js',browser:true },
   { n:'кампания целиком',                  f:'tools/check_campaign.js', browser:true, slow:true },
