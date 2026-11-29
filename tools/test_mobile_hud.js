@@ -24,6 +24,9 @@ const ok=(c,m,d)=>{if(!c)fails++;console.log((c?'✅ ':'❌ ')+m+(d!==undefined?
  ok(hud.height<=145,'верхняя панель компактная',Math.round(hud.height)+' px');
  ok(hud.tabCount===3&&hud.tabsVisible,'все вкладки помещаются',hud.tabCount+' вкладки');
  ok(hud.speedsWrap==='nowrap','скорости остаются в одной прокручиваемой строке',hud.speedsWrap);
+ // Принудительно создаём переполнение: на обычном экране список может
+ // помещаться целиком, и тогда отсутствие прокрутки не является дефектом.
+ await page.evaluate(()=>document.getElementById('controlDock').style.setProperty('max-height','160px','important'));
  const dock=await page.evaluate(()=>{
   const d=document.getElementById('controlDock'),g=document.getElementById('dockGrip'),t=document.getElementById('tutor');
   const r=g.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
@@ -46,8 +49,11 @@ const ok=(c,m,d)=>{if(!c)fails++;console.log((c?'✅ ':'❌ ')+m+(d!==undefined?
  ok(scroll.root===0,'прокрутка не уходит на фон');
  const beforeDrag=await page.evaluate(()=>{const d=document.getElementById('controlDock'),g=document.getElementById('dockGrip'),r=g.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,left:d.getBoundingClientRect().left,top:d.getBoundingClientRect().top};});
  await page.mouse.move(beforeDrag.x,beforeDrag.y);await page.mouse.down();await page.mouse.move(beforeDrag.x+22,beforeDrag.y+24,{steps:3});await page.mouse.up();
- const drag=await page.evaluate(before=>{const d=document.getElementById('controlDock'),r=d.getBoundingClientRect();return {moved:Math.abs(r.left-before.left)>5||Math.abs(r.top-before.top)>5,before,after:{left:r.left,top:r.top}};},beforeDrag);
- ok(drag.moved,'панель можно перемещать за маркер',JSON.stringify(drag));
+ const drag=await page.evaluate(before=>{const d=document.getElementById('controlDock'),r=d.getBoundingClientRect();return {moved:Math.abs(r.left-before.left)>5||Math.abs(r.top-before.top)>5,
+  cssLeft:d.style.getPropertyValue('--dock-user-left'),cssTop:d.style.getPropertyValue('--dock-user-top'),
+  userPositioned:d.classList.contains('user-positioned'),before,after:{left:r.left,top:r.top}};},beforeDrag);
+ ok(drag.moved&&drag.userPositioned&&!!drag.cssLeft&&!!drag.cssTop,
+ 'панель можно перемещать за маркер; CSS не переопределяет координаты',JSON.stringify(drag));
  await page.setViewportSize({width:844,height:390});await page.waitForTimeout(100);
  const landscape=await page.evaluate(()=>{
   const t=document.getElementById('top').getBoundingClientRect(),d=document.getElementById('controlDock').getBoundingClientRect();
