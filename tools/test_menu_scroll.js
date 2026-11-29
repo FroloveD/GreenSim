@@ -16,6 +16,11 @@ const ok = (condition, label, detail) => {
     waitUntil:'domcontentloaded', timeout:60000
   });
   await page.waitForTimeout(250);
+  await page.evaluate(()=>{
+    document.getElementById('introScreen')?.classList.remove('on');
+    document.getElementById('mainMenu').classList.add('on');
+    document.body.classList.add('menu-open');
+  });
 
   const initial = await page.evaluate(()=>{
     const menu=document.getElementById('mainMenu');
