@@ -8,7 +8,7 @@ const CACHE_PREFIX = 'greensim-v6-' + scopeKey + '-';
 // Версия 2: принудительно обновляем установленную PWA после фикса прокрутки меню.
 // Версия 3: мобильная шапка и прокручиваемая панель управления.
 // Версия 10: мобильная панель сохраняет пользовательские координаты drag.
-const CACHE = CACHE_PREFIX + '10';
+const CACHE = CACHE_PREFIX + '11';
 const CORE = ['./', './index.html', './manifest.webmanifest',
               './icons/icon-192.png', './icons/icon-512.png'];
 
