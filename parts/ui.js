@@ -2790,10 +2790,21 @@ document.addEventListener('visibilitychange', ()=>{
 (function initControlDock(){
   const dock=$('controlDock'), grip=$('dockGrip'), rotate=$('dockRotate');
   if(!dock||!grip||!rotate)return;
-  const KEY='greensim.controlDock.v1';
+  const KEY='greensim.controlDock.v2';
+  const LEGACY_KEY='greensim.controlDock.v1';
   const isMobile=()=>window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
   let saved={};
-  try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
+  try{
+    const current=localStorage.getItem(KEY);
+    const legacy=current?null:localStorage.getItem(LEGACY_KEY);
+    saved=JSON.parse(current||legacy||'{}')||{};
+    if(!current && legacy){
+      // Сохраняем позицию пользователя, но исправляем прежнюю неудобную
+      // горизонтальную раскладку по умолчанию на телефоне.
+      if(isMobile() && saved.orientation!=='vertical') saved.orientation='vertical';
+      localStorage.setItem(KEY,JSON.stringify(saved));
+    }
+  }catch(e){}
   const clampPos=()=>{
     const r=dock.getBoundingClientRect(),pad=6;
     const mobile=isMobile();
@@ -2818,7 +2829,7 @@ document.addEventListener('visibilitychange', ()=>{
     rotate.title=dock.dataset.orientation==='vertical'?'Сделать панель горизонтальной':'Сделать панель вертикальной';
     if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}
   };
-  setOrientation(saved.orientation||'horizontal');
+  setOrientation(saved.orientation||(isMobile()?'vertical':'horizontal'));
   if(Number.isFinite(+saved.left)&&Number.isFinite(+saved.top)){
     dock.style.left=saved.left+'px';dock.style.top=saved.top+'px';dock.style.transform='none';
   } else if(isMobile()){
