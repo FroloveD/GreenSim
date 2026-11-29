@@ -886,3 +886,46 @@ Workflow `.github/workflows/pages.yml` запускается при push в `de
 - catchUpTransactional() клонирует загруженный мир и применяет офлайн-догон к копии. При исключении возвращает исходный мир без частичного результата; интерфейс показывает предупреждение и продолжает с последнего сохранённого состояния.
 - Проверки находятся в tools/test_core.js: валидный текущий и legacy payload, неизвестные ID, повреждённые массивы, выход чисел за диапазоны, Infinity, отсутствие мутации входного payload и rollback при ошибке догоняющей симуляции.
 - После изменения parts/core.js или parts/ui.js обязательно пересобрать index.html конкатенацией пяти частей в установленном порядке и запустить полный node tools/run_all.js.
+
+
+## 23. Перетаскиваемая панель управления: функции и зависимости
+
+Актуальная реализация мобильной панели находится в `initControlDock()` файла `parts/ui.js`. Это UI-подсистема, она не зависит от расчётного ядра `parts/core.js`; её внешние зависимости — DOM-разметка из `parts/head.html`, CSS-каскад, браузерные Pointer Events, Visual Viewport API и `localStorage`.
+
+### Функции и ответственность
+
+| Функция / состояние | Назначение | Важные зависимости и побочные эффекты |
+|---|---|---|
+| `initControlDock()` | Инициализирует плавающую панель, кнопки, позицию и события окна | Требует `#controlDock`, `#dockGrip`, `#dockRotate`; опционально использует `#dockViewToggle` |
+| `isMobile()` | Определяет мобильную компоновку по breakpoint 720 px | `matchMedia('(max-width:720px)')`; тот же breakpoint используется CSS |
+| `writePosition(left, top)` | Записывает координаты панели; для мобильной пользовательской позиции обновляет CSS custom properties | `style.left/top`, `--dock-user-left`, `--dock-user-top`, класс `.user-positioned` |
+| `clampPos()` | Ограничивает координаты видимой областью с отступами от шапки и нижней панели | `getBoundingClientRect()`, `visualViewport`, CSS-переменные `--topH`, `--safe-top`, `--safe-bottom` |
+| `persist()` | Сохраняет позицию и ориентацию | Ключ `greensim.controlDock.v2`; сохраняет `left`, `top`, `orientation`, `userPositioned` |
+| `setOrientation(orientation)` | Меняет вертикальную/горизонтальную компоновку | `data-orientation`, `#dockRotate`, CSS-селекторы по `data-orientation` |
+| `beginDrag(event)` | Запоминает стартовые координаты и pointerId, включает состояние перетаскивания | Pointer Events, `setPointerCapture()`, `.is-dragging` |
+| `moveDrag(event)` | Рассчитывает новые координаты по разнице clientX/clientY; после фактического сдвига включает `userPositioned` | Событие `pointermove` на document capture; на мобильном обновляет CSS custom properties |
+| `stopDrag(event)` | Завершает drag, ограничивает координаты и сохраняет результат | `pointerup`, `pointercancel`, `lostpointercapture`, `clampPos()`, `persist()` |
+| `syncMobileDockLayout()` | Выставляет размеры и стартовую позицию при показе игры, resize и изменении Visual Viewport | `#page-greenhouse.on`, `#top`, `visualViewport`; не сбрасывает позицию, если `userPositioned=true` |
+| `scheduleMobileDockLayout()` | Откладывает синхронизацию на два animation frame | Нужно для корректных размеров после показа страницы и PWA viewport |
+
+### Контракт DOM и CSS
+
+- `#controlDock` — контейнер панели; `#dockGrip` — отдельная ручка drag; `#dockViewToggle` управляет только `.camBar`; `#dockRotate` переключает ориентацию.
+- `.camera-views-expanded` отвечает только за раскрытие списка ракурсов. Не использовать для сворачивания всей панели.
+- `.is-dragging` — временное состояние активного жеста. `.user-positioned` — признак того, что координаты выбрал пользователь.
+- На мобильном базовые координаты панели задаются адаптивными CSS-правилами с `!important`. Поэтому при пользовательском перемещении CSS должен читать `left/top` из `--dock-user-left` и `--dock-user-top`, а не полагаться только на inline `style.left/top`.
+- `syncMobileDockLayout()` вправе обновлять ширину, высоту и max-height при изменении viewport, но не должна возвращать пользовательскую панель к исходным `left:6px` и вычисленному стартовому `top`.
+- Фон панели пропускает события к Canvas; интерактивные кнопки и ручка должны сохранять `pointer-events:auto`. Для drag используется `touch-action:none` на ручке, а не на всей прокручиваемой панели.
+
+### Хранение и совместимость
+
+- Текущий ключ настроек: `greensim.controlDock.v2`; legacy-ключ `greensim.controlDock.v1` читается только для миграции.
+- `userPositioned` отличает осознанно перемещённую панель от стартовой позиции. Если флаг отсутствует, мобильная раскладка использует безопасную стартовую точку.
+- После пользовательского drag координаты ограничиваются текущим viewport и сохраняются. При следующем запуске они восстанавливаются и повторно ограничиваются под новые размеры экрана.
+
+### Регрессионные проверки и порядок сборки
+
+- `tools/test_mobile_hud.js` проверяет мобильный drag, вычисленные CSS custom properties, сохранение фактического перемещения, прокрутку и landscape.
+- `tools/test_ui_buttons.js` проверяет независимость кнопки видов и drag на desktop; перед проверкой заставка должна быть закрыта, иначе она перехватывает реальные pointer-события.
+- Если тест перетаскивания падает, проверять в таком порядке: hit target ручки через `elementFromPoint()`; наличие `pointerdown`; совпадение `pointerId`; изменение CSS custom properties; computed `left/top`; влияние `syncMobileDockLayout()`.
+- После изменения `parts/ui.js` или `parts/head.html` пересобрать `index.html` как конкатенацию `head + core + render + ui + tail`, затем запускать полный `node tools/run_all.js --browser-only`.
