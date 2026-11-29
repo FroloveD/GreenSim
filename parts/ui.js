@@ -2844,27 +2844,45 @@ document.addEventListener('visibilitychange', ()=>{
     requestAnimationFrame(()=>{clampPos();persist();});
   });
   let drag=null;
-  grip.addEventListener('pointerdown',e=>{
-    if(e.button!==undefined&&e.button!==0)return;
+  const beginDrag=(x,y,pointerId)=>{
     const r=dock.getBoundingClientRect();
-    drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};
+    drag={x,y,left:r.left,top:r.top,pointerId};
+    dock.style.bottom='auto';
     dock.classList.add('is-dragging');
-    grip.setPointerCapture?.(e.pointerId);
-    e.preventDefault();
-  });
-  grip.addEventListener('pointermove',e=>{
+  };
+  const moveDrag=(x,y)=>{
     if(!drag)return;
     const r=dock.getBoundingClientRect(),pad=6;
-    const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,drag.left+e.clientX-drag.x));
-    const top=Math.max(pad,Math.min(window.innerHeight-r.height-pad,drag.top+e.clientY-drag.y));
-    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.transform='none';
-  });
-  const stopDrag=()=>{
-    if(!drag)return;drag=null;dock.classList.remove('is-dragging');clampPos();persist();
+    const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,drag.left+x-drag.x));
+    const top=Math.max(6,Math.min(window.innerHeight-r.height-6,drag.top+y-drag.y));
+    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.bottom='auto';dock.style.transform='none';
   };
-  grip.addEventListener('pointerup',stopDrag);
-  grip.addEventListener('pointercancel',stopDrag);
-  window.addEventListener('resize',()=>{if(isMobile()){setOrientation('vertical');dock.style.left='6px';}if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}});
+  const stopDrag=()=>{
+    if(!drag)return;
+    drag=null;dock.classList.remove('is-dragging');clampPos();persist();
+  };
+  // Мышь/стилус: слушаем перемещение на document, чтобы не терять drag за пределами ручки.
+  grip.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='touch'||(e.button!==undefined&&e.button!==0))return;
+    beginDrag(e.clientX,e.clientY,e.pointerId);
+    try{grip.setPointerCapture(e.pointerId);}catch(_){}
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove',e=>{if(drag&&drag.pointerId===e.pointerId)moveDrag(e.clientX,e.clientY);});
+  document.addEventListener('pointerup',e=>{if(drag&&drag.pointerId===e.pointerId)stopDrag();});
+  document.addEventListener('pointercancel',e=>{if(drag&&drag.pointerId===e.pointerId)stopDrag();});
+  // Touch: prevent native scrolling only while the user grabs the handle.
+  grip.addEventListener('touchstart',e=>{
+    if(!e.touches||!e.touches.length)return;
+    const t=e.touches[0];beginDrag(t.clientX,t.clientY,'touch');e.preventDefault();
+  },{passive:false});
+  document.addEventListener('touchmove',e=>{
+    if(!drag||drag.pointerId!=='touch'||!e.touches||!e.touches.length)return;
+    const t=e.touches[0];moveDrag(t.clientX,t.clientY);e.preventDefault();
+  },{passive:false});
+  document.addEventListener('touchend',()=>{if(drag&&drag.pointerId==='touch')stopDrag();});
+  document.addEventListener('touchcancel',()=>{if(drag&&drag.pointerId==='touch')stopDrag();});
+  window.addEventListener('resize',()=>{if(isMobile()){setOrientation('vertical');dock.style.left='6px';dock.style.bottom='auto';}if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}});
 })();
 
 /* ---------------- запуск ---------------- */
