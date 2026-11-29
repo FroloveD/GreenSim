@@ -2820,8 +2820,10 @@ document.addEventListener('visibilitychange', ()=>{
   setOrientation(saved.orientation||'horizontal');
   if(Number.isFinite(+saved.left)&&Number.isFinite(+saved.top)){
     dock.style.left=saved.left+'px';dock.style.top=saved.top+'px';dock.style.transform='none';
-    requestAnimationFrame(clampPos);
+  } else if(window.matchMedia('(max-width:720px)').matches){
+    dock.style.left='6px';dock.style.top='120px';dock.style.transform='none';
   }
+  requestAnimationFrame(clampPos);
   rotate.addEventListener('click',()=>{
     setOrientation(dock.dataset.orientation==='vertical'?'horizontal':'vertical');
     requestAnimationFrame(()=>{clampPos();persist();});
