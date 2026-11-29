@@ -70,6 +70,8 @@
   #page-greenhouse #controlDock .camBar,
   #page-greenhouse #controlDock .quickBar,
   #page-greenhouse #controlDock #sceneHint{pointer-events:none}
+  /* Вертикальный док сам должен принимать touch для внутренней прокрутки. */
+  #page-greenhouse #controlDock[data-orientation="vertical"]{pointer-events:auto}
   #page-greenhouse #controlDock button{pointer-events:auto}
   .col{display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:100%}
   /* Левая колонка: панели делят доступную высоту, пользователь может
@@ -996,6 +998,61 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   #center>.controlDock[data-orientation="vertical"] .dockRotate{align-self:center}
   #center>.controlDock.is-dragging{user-select:none;opacity:.94}
 
+
+  /* Мобильная игровая шапка: две компактные строки вместо переноса метрик и скоростей на отдельные ряды. */
+  @media(max-width:720px){
+    :root{--topH:112px}
+    #top{
+      display:grid!important;grid-template-columns:minmax(0,auto) minmax(0,1fr);
+      grid-template-areas:"tabs metrics";align-items:center;column-gap:7px;row-gap:0;
+      height:auto;min-height:0;max-height:calc(100dvh - 72px);
+      padding:6px 7px!important;overflow:hidden!important;
+    }
+    #top>.brand{display:none!important}
+    #top>.tabs{grid-area:tabs;display:flex;flex-direction:column;align-items:stretch;gap:3px;margin:0;min-width:0}
+    #top .tabs button{min-width:78px;padding:5px 6px;font-size:9px;line-height:1.15;text-align:left}
+    #top>.metrics{
+      grid-area:metrics;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));
+      grid-template-areas:"day date" "money climate" "speeds speeds";
+      align-items:center;justify-content:stretch;gap:4px 7px;width:100%;min-width:0;
+      margin:0!important;flex:none!important;
+    }
+    #top .metric{min-width:0;overflow:hidden}
+    #top .metric:nth-child(1){grid-area:day}
+    #top .metric:nth-child(2){grid-area:date}
+    #top .metric.money{grid-area:money}
+    #top .metric.climate{grid-area:climate}
+    #top .metric b{font-size:10px;line-height:1.1}
+    #top .metric span{font-size:7px;line-height:1.1}
+    #top .metric.crop,#top .metric.profit{display:none!important}
+    #top>.metrics>.speeds{
+      grid-area:speeds;display:flex!important;flex-wrap:nowrap!important;
+      width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;
+      justify-content:flex-start;gap:3px;padding:2px 0 3px;
+      overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x;
+    }
+    #top>.metrics>.speeds::-webkit-scrollbar{display:none}
+    #top .speeds button{flex:0 0 auto;min-width:29px;min-height:28px;padding:4px 5px;font-size:9px}
+    #top .speeds #btnPred,#top .speeds #btnSave,#top .speeds #btnSoundSettings{display:none!important}
+    #top .speeds #btnSoundToggle,#top .speeds #btnHelp{display:block!important}
+    #dashGrid{top:calc(var(--topH) + 8px + env(safe-area-inset-top))!important}
+    #tutor{left:calc(50% + 42px);width:calc(100vw - 96px);max-width:none;top:calc(var(--topH) + 8px);transform:translateX(-50%) translateY(-6px)}
+    #tutor.on{transform:translateX(-50%) translateY(0)}
+    #center>.controlDock[data-orientation="vertical"]{
+      height:auto!important;max-height:calc(100dvh - var(--topH) - 86px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;min-height:0;
+      overflow-x:hidden!important;overflow-y:auto!important;
+      overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;
+      pointer-events:auto!important;
+    }
+    #center>.controlDock[data-orientation="vertical"]>.dockGrip{
+      position:sticky;top:0;z-index:8;flex:0 0 34px;
+      background:#302416;border:2px solid #0b0805;box-shadow:2px 2px 0 #0b0805;
+      touch-action:none;cursor:grab;
+    }
+    #center>.controlDock[data-orientation="vertical"]>.dockRotate{
+      position:sticky;bottom:0;z-index:8;background:#302416;
+    }
+  }
 
   /* Финальный мобильный override: базовый блок .metrics объявлен ниже ранних
      media query, поэтому мобильная раскладка должна стоять после него. */
@@ -8197,8 +8254,13 @@ document.addEventListener('visibilitychange', ()=>{
   try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
   const clampPos=()=>{
     const r=dock.getBoundingClientRect(),pad=6;
+    const mobile=window.matchMedia('(max-width:720px)').matches;
+    const topInset=mobile?(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topH'))||112)+8+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-top)')))||0):pad;
+    const bottomInset=mobile?72+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-bottom)')))||0):pad;
+    const minTop=Math.min(topInset,Math.max(pad,window.innerHeight-r.height-pad));
+    const maxTop=Math.max(minTop,window.innerHeight-r.height-bottomInset);
     const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,r.left));
-    const top=Math.max(pad,Math.min(window.innerHeight-r.height-pad,r.top));
+    const top=Math.max(minTop,Math.min(maxTop,r.top));
     dock.style.left=left+'px';dock.style.top=top+'px';dock.style.transform='none';
   };
   const persist=()=>{
@@ -8217,8 +8279,10 @@ document.addEventListener('visibilitychange', ()=>{
   setOrientation(saved.orientation||'horizontal');
   if(Number.isFinite(+saved.left)&&Number.isFinite(+saved.top)){
     dock.style.left=saved.left+'px';dock.style.top=saved.top+'px';dock.style.transform='none';
-    requestAnimationFrame(clampPos);
+  } else if(window.matchMedia('(max-width:720px)').matches){
+    dock.style.left='6px';dock.style.top='120px';dock.style.transform='none';
   }
+  requestAnimationFrame(clampPos);
   rotate.addEventListener('click',()=>{
     setOrientation(dock.dataset.orientation==='vertical'?'horizontal':'vertical');
     requestAnimationFrame(()=>{clampPos();persist();});
