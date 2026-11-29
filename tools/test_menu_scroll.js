@@ -127,6 +127,17 @@ const ok = (condition, label, detail) => {
       dockWithinPortrait:dock.getBoundingClientRect().top>=top.getBoundingClientRect().bottom && dock.getBoundingClientRect().bottom<=innerHeight-50
     };
   });
+  const soundPlacement=await page.evaluate(()=>{
+    const top=document.querySelector('#top');
+    return {
+      topToggle:!!top.querySelector('#btnSoundToggle'),
+      topSettings:!!top.querySelector('#btnSoundSettings'),
+      settingsCard:!!document.querySelector('#mainSettings #mainSoundCard'),
+      menuControls:!!document.querySelector('#mainMenu .menu-sound-controls')
+    };
+  });
+  ok(!soundPlacement.topToggle&&!soundPlacement.topSettings&&!soundPlacement.menuControls&&soundPlacement.settingsCard,
+     'звук доступен только в настройках, без дублей на игровом экране и главном меню');
   ok(gameLayout.topHeight<120,'мобильная шапка компактна',gameLayout.topHeight+' px');
   ok(gameLayout.navHorizontal&&gameLayout.navVisible,'навигация расположена горизонтально');
   ok(gameLayout.speedsOneRow,'скорости собраны в одну строку');
@@ -146,6 +157,18 @@ const ok = (condition, label, detail) => {
     return dock.scrollTop>0;
   });
   ok(dockScroll,'внутренняя прокрутка инструментов работает');
+  const dragWorks=await page.evaluate(()=>{
+    const dock=document.getElementById('controlDock'),grip=document.getElementById('dockGrip');
+    const before=dock.getBoundingClientRect();
+    const x=before.left+before.width/2,y=before.top+before.height/2;
+    grip.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:71,pointerType:'mouse',button:0,clientX:x,clientY:y}));
+    document.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:71,pointerType:'mouse',clientX:x+24,clientY:y+32}));
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:71,pointerType:'mouse',button:0,clientX:x+24,clientY:y+32}));
+    const after=dock.getBoundingClientRect();
+    return {moved:Math.abs(after.left-before.left)>8||Math.abs(after.top-before.top)>8,bottomAuto:getComputedStyle(dock).bottom==='auto'};
+  });
+  ok(dragWorks.moved&&dragWorks.bottomAuto,'панель действительно перемещается за ручку, без CSS-якоря снизу');
+
   const viewToggleWorks=await page.evaluate(()=>{
     const dock=document.getElementById('controlDock'),toggle=document.getElementById('dockViewToggle');
     toggle.click(); const opened=dock.classList.contains('view-open')&&toggle.getAttribute('aria-expanded')==='true';
