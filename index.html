@@ -1280,8 +1280,8 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   /* Mobile portrait-first layout: fixed compact header, stable vertical tool dock. */
   #center>.controlDock .dockViewToggle{flex:0 0 36px;width:36px;min-width:36px;height:36px;padding:4px;display:flex;align-items:center;justify-content:center}
   #center>.controlDock .camBar{display:none!important}
-  #center>.controlDock.view-open .camBar{display:flex!important}
-  #center>.controlDock.view-open{z-index:72}
+  #center>.controlDock.camera-views-expanded .camBar{display:flex!important}
+  #center>.controlDock.camera-views-expanded{z-index:72}
   @media(max-width:720px){
     :root{--topH:104px}
     #top{position:fixed!important;top:calc(4px + env(safe-area-inset-top))!important;left:4px!important;right:4px!important;
@@ -1313,7 +1313,7 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
       height:30px!important;min-height:30px!important;touch-action:none!important;background:#ffc21a!important;color:#20160c!important}
     #center>.controlDock>.camBar,#center>.controlDock>.quickBar{display:flex!important;flex:0 0 auto!important;flex-direction:column!important;flex-wrap:nowrap!important;
       align-items:center!important;justify-content:flex-start!important;width:100%!important;min-width:0!important;overflow:visible!important;gap:5px!important;padding:0!important;pointer-events:auto!important}
-    #center>.controlDock .camBar{display:none!important} #center>.controlDock.view-open .camBar{display:flex!important}
+    #center>.controlDock .camBar{display:none!important} #center>.controlDock.camera-views-expanded .camBar{display:flex!important}
     #center>.controlDock .camBar>button,#center>.controlDock .quickBar>.quick-icon,#center>.controlDock .dockViewToggle{
       flex:0 0 36px!important;width:36px!important;min-width:36px!important;max-width:36px!important;height:36px!important;min-height:36px!important;padding:4px!important}
     #center>.controlDock .camBar .camNav{display:grid!important;grid-template-columns:repeat(2,1fr)!important;width:100%!important}
@@ -8435,7 +8435,15 @@ document.addEventListener('visibilitychange', ()=>{
 (function initControlDock(){
   const dock=$('controlDock'), grip=$('dockGrip'), rotate=$('dockRotate'), viewToggle=$('dockViewToggle');
   if(!dock||!grip||!rotate)return;
-  if(viewToggle){viewToggle.addEventListener('click',()=>{const open=!dock.classList.contains('view-open');dock.classList.toggle('view-open',open);viewToggle.setAttribute('aria-expanded',String(open));viewToggle.title=open?'Скрыть режимы вида':'Показать режимы вида';});}
+  if(viewToggle){viewToggle.addEventListener('click',e=>{
+    // Эта кнопка управляет только раскрытием списка ракурсов.
+    // Не даём событию попасть в обработчики панели/сворачивания контейнеров.
+    e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+    const open=!dock.classList.contains('camera-views-expanded');
+    dock.classList.toggle('camera-views-expanded',open);
+    viewToggle.setAttribute('aria-expanded',String(open));
+    viewToggle.title=open?'Скрыть режимы вида':'Показать режимы вида';
+  },true);}
   const KEY='greensim.controlDock.v2';
   const LEGACY_KEY='greensim.controlDock.v1';
   const isMobile=()=>window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
@@ -8518,13 +8526,20 @@ document.addEventListener('visibilitychange', ()=>{
     drag=null;dock.classList.remove('is-dragging');clampPos();persist();
   };
   grip.style.touchAction='none';
+  grip.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();},true);
   grip.addEventListener('pointerdown',e=>{
     if(e.isPrimary===false||(e.button!==undefined&&e.button!==0))return;
+    e.preventDefault();e.stopPropagation();
     beginDrag(e);
-  });
-  grip.addEventListener('pointermove',moveDrag);
-  grip.addEventListener('pointerup',stopDrag);
-  grip.addEventListener('pointercancel',stopDrag);
+  },{capture:true});
+  // Слушаем движение на document: прокрутка/перестроение flex-панели
+  // не должны лишать нас pointermove, даже если браузер меняет hit target.
+  document.addEventListener('pointermove',e=>{
+    if(!drag||drag.pointerId!==e.pointerId)return;
+    e.preventDefault();moveDrag(e);
+  },{capture:true,passive:false});
+  document.addEventListener('pointerup',e=>stopDrag(e),true);
+  document.addEventListener('pointercancel',e=>stopDrag(e),true);
   grip.addEventListener('lostpointercapture',()=>{if(drag)stopDrag({pointerId:drag.pointerId});});
 
   // Первая раскладка выполняется после того, как меню скрыто и игровая
