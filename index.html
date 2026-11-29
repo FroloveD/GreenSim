@@ -1021,6 +1021,59 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     #top{height:auto;flex-wrap:wrap}
     #dashGrid{top:calc(var(--topH) + 8px)}
   }
+
+
+  /* PWA: закреплённая шапка и основные действия, отдельная прокрутка доп. содержимого. */
+  #mainMenu.modal{padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));overflow:hidden!important;overscroll-behavior:none;}
+  #mainMenu.modal>.menu-sheet.playful-menu{
+    display:flex!important;flex-direction:column!important;align-items:stretch!important;
+    box-sizing:border-box!important;min-height:0!important;height:auto!important;
+    max-height:calc(100vh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;
+    max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;
+    overflow:hidden!important;overscroll-behavior:contain;touch-action:pan-y;
+  }
+  #mainMenu .playful-menu>.menu-garden-art,
+  #mainMenu .playful-menu>.menu-kicker,
+  #mainMenu .playful-menu>.menu-title,
+  #mainMenu .playful-menu>.menu-subtitle,
+  #mainMenu .playful-menu>.menu-actions{flex:0 0 auto;}
+  #mainMenu .playful-menu>.menu-scroll-area{
+    flex:1 1 auto;min-height:0;max-height:100%;overflow-y:auto;overflow-x:hidden;
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;
+    scrollbar-width:thin;padding:2px 2px 4px;margin:0 -2px;
+  }
+  #mainMenu .playful-menu>.menu-scroll-area>.menu-sound-controls{margin-top:12px;}
+  #mainMenu .playful-menu>.menu-scroll-area>.menu-footer{margin:14px 0 0;padding-bottom:2px;}
+  @media(max-height:700px){
+    #mainMenu.modal>.menu-sheet.playful-menu{padding:clamp(12px,3vh,22px) clamp(16px,4vw,28px)!important;}
+    #mainMenu .playful-menu .menu-garden-art{height:48px!important;margin:0 0 5px!important;}
+    #mainMenu .playful-menu .menu-garden-art .garden-sun{font-size:28px!important;}
+    #mainMenu .playful-menu .menu-garden-art .garden-sprout{font-size:40px!important;}
+    #mainMenu .playful-menu .menu-garden-art .garden-flower{font-size:22px!important;}
+    #mainMenu .playful-menu .menu-garden-art .garden-leaf{font-size:28px!important;}
+    #mainMenu .playful-menu .menu-title{font-size:clamp(25px,5vh,36px)!important;margin:5px 0!important;}
+    #mainMenu .playful-menu .menu-subtitle{font-size:12px!important;line-height:1.35!important;margin:0 0 9px!important;}
+    #mainMenu .playful-menu .menu-actions{gap:6px!important;}
+    #mainMenu .playful-menu .menu-actions button{min-height:54px!important;padding:7px 10px!important;}
+    #mainMenu .playful-menu .menu-actions .menu-symbol{width:34px!important;height:34px!important;font-size:20px!important;}
+    #mainMenu .playful-menu .menu-actions button b{font-size:14px!important;}
+    #mainMenu .playful-menu .menu-actions button small{font-size:10px!important;line-height:1.25!important;}
+  }
+  @media(max-height:520px){
+    #mainMenu.modal{padding-top:calc(5px + env(safe-area-inset-top));padding-bottom:calc(5px + env(safe-area-inset-bottom));}
+    #mainMenu.modal>.menu-sheet.playful-menu{padding:10px 16px!important;}
+    #mainMenu .playful-menu .menu-garden-art{display:none!important;}
+    #mainMenu .playful-menu .menu-kicker{font-size:9px!important;}
+    #mainMenu .playful-menu .menu-title{font-size:25px!important;line-height:1!important;margin:3px 0!important;}
+    #mainMenu .playful-menu .menu-subtitle{font-size:10px!important;margin:0 0 6px!important;}
+    #mainMenu .playful-menu .menu-actions{gap:4px!important;}
+    #mainMenu .playful-menu .menu-actions button{min-height:44px!important;padding:5px 8px!important;}
+    #mainMenu .playful-menu .menu-actions .menu-symbol{width:28px!important;height:28px!important;font-size:17px!important;}
+    #mainMenu .playful-menu .menu-actions button b{font-size:12px!important;}
+    #mainMenu .playful-menu .menu-actions button small{display:none!important;}
+    #mainMenu .playful-menu .menu-scroll-area>.menu-sound-controls{padding:8px 10px;margin-top:7px;}
+    #mainMenu .playful-menu .menu-scroll-area>.menu-footer{margin-top:7px;padding-top:7px;font-size:10px;}
+  }
 </style>
 </head>
 <body>
@@ -1070,12 +1123,14 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     <button id="menuContinue" hidden><span class="menu-symbol">🚪</span><span><b>Продолжить</b><small>Вернуться к последнему сохранению</small></span><span class="menu-card-arrow">→</span></button>
     <button id="menuSettings"><span class="menu-symbol">🧰</span><span><b>Настройки</b><small>Подкрутить управление и внешний вид</small></span><span class="menu-card-arrow">→</span></button>
   </div>
-  <div class="menu-sound-controls" aria-label="Настройки звука">
-    <div class="menu-sound-head"><span>🔊 Звук и атмосфера</span><button class="btn" id="menuSoundToggle" type="button" aria-pressed="true">Вкл</button></div>
-    <div class="menu-sound-row"><label for="menuSoundPreset">Фоновая сцена</label><select id="menuSoundPreset"><option value="off">Без фонового звука</option><option value="lounge">Лаунж · мягкий эмбиент</option><option value="nature">Природа · птицы и ветер</option><option value="rain">Дождь · спокойный ливень</option><option value="greenhouse">Теплица · вентиляция и воздух</option><option value="night">Ночной сад · сверчки и ветер</option></select></div>
-    <div class="menu-sound-row"><label for="menuSoundVol">Громкость <b id="menuSoundVolValue">70%</b></label><input id="menuSoundVol" type="range" min="0" max="100" step="5" value="70"></div>
+  <div class="menu-scroll-area" aria-label="Дополнительные настройки главного меню">
+    <div class="menu-sound-controls" aria-label="Настройки звука">
+      <div class="menu-sound-head"><span>🔊 Звук и атмосфера</span><button class="btn" id="menuSoundToggle" type="button" aria-pressed="true">Вкл</button></div>
+      <div class="menu-sound-row"><label for="menuSoundPreset">Фоновая сцена</label><select id="menuSoundPreset"><option value="off">Без фонового звука</option><option value="lounge">Лаунж · мягкий эмбиент</option><option value="nature">Природа · птицы и ветер</option><option value="rain">Дождь · спокойный ливень</option><option value="greenhouse">Теплица · вентиляция и воздух</option><option value="night">Ночной сад · сверчки и ветер</option></select></div>
+      <div class="menu-sound-row"><label for="menuSoundVol">Громкость <b id="menuSoundVolValue">70%</b></label><input id="menuSoundVol" type="range" min="0" max="100" step="5" value="70"></div>
+    </div>
+    <div class="menu-footer"><span>🌼</span> Растим не спеша. Ошибаемся, учимся, собираем урожай.</div>
   </div>
-  <div class="menu-footer"><span>🌼</span> Растим не спеша. Ошибаемся, учимся, собираем урожай.</div>
 </div></div>
 <div id="mainSettings" class="modal"><div class="sheet">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 style="margin:0">Настройки</h2><button class="btn" id="mainSettingsClose">Закрыть</button></div>
