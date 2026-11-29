@@ -323,11 +323,6 @@ function bindSoundControls(){
     if(p)p.onchange=()=>{SFX.setPreset(p.value);if(SFX.on&&p.value!=='off')SFX.arm();syncSoundControls();};
     if(v)v.oninput=()=>{SFX.setVol(v.value/100);syncSoundControls();};
   });
-  const toolbarSettings=$('btnSoundSettings');
-  if(toolbarSettings)toolbarSettings.onclick=()=>{
-    $('mainSettings').classList.add('on');
-    setTimeout(()=>{const card=$('mainSoundCard');if(card)card.scrollIntoView({behavior:'smooth',block:'center'});},0);
-  };
   syncSoundControls();
 }
 
