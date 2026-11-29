@@ -1366,12 +1366,12 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   }
 
 
-  /* Desktop: закрепляем панель управления у левого края сцены.
-     Верхняя координата учитывает фактическую высоту шапки, включая переносы. */
+  /* Desktop: панель управления располагается в центральной области,
+     справа от информационной колонки, а не поверх её карточек. */
   @media (min-width:1181px){
     #center>.controlDock{
-      left:12px!important;
-      top:calc(var(--topH,52px) + 20px)!important;
+      left:248px!important;
+      top:calc(var(--topH,52px) + 16px)!important;
       transform:none!important;
       z-index:60!important;
     }
