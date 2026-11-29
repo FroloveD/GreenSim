@@ -1354,6 +1354,16 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     }
     #center>.controlDock.is-dragging{overflow:hidden!important}
   }
+
+  /* Пользовательская позиция должна иметь приоритет над стартовыми left/top
+     мобильной раскладки, объявленными выше через !important. */
+  @media(max-width:720px){
+    #center>.controlDock.user-positioned{
+      left:var(--dock-user-left,6px)!important;
+      top:var(--dock-user-top,calc(var(--topH) + env(safe-area-inset-top) + 14px))!important;
+      right:auto!important;bottom:auto!important;
+    }
+  }
 </style>
 </head>
 <body>
@@ -8448,10 +8458,14 @@ document.addEventListener('visibilitychange', ()=>{
   const LEGACY_KEY='greensim.controlDock.v1';
   const isMobile=()=>window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
   let saved={};
+  // Позиция считается пользовательской только после явного drag. Это
+  // отличает её от стартовых координат, которые адаптивная раскладка вправе менять.
+  let userPositioned=false;
   try{
     const current=localStorage.getItem(KEY);
     const legacy=current?null:localStorage.getItem(LEGACY_KEY);
     saved=JSON.parse(current||legacy||'{}')||{};
+    userPositioned=!!(saved.userPositioned&&Number.isFinite(+saved.left)&&Number.isFinite(+saved.top));
     if(!current && legacy){
       // Сохраняем позицию пользователя, но исправляем прежнюю неудобную
       // горизонтальную раскладку по умолчанию на телефоне.
@@ -8459,22 +8473,36 @@ document.addEventListener('visibilitychange', ()=>{
       localStorage.setItem(KEY,JSON.stringify(saved));
     }
   }catch(e){}
+  // Единая точка записи координат. На мобильном CSS использует !important,
+  // поэтому пользовательская позиция дополнительно передаётся через custom properties.
+  const writePosition=(left,top)=>{
+    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.transform='none';
+    if(isMobile()&&userPositioned){
+      dock.classList.add('user-positioned');
+      dock.style.setProperty('--dock-user-left',left+'px');
+      dock.style.setProperty('--dock-user-top',top+'px');
+    }
+  };
   const clampPos=()=>{
     const r=dock.getBoundingClientRect(),pad=6;
     const mobile=isMobile();
-    const topInset=mobile?(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topH'))||112)+8+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-top)')))||0):pad;
-    const bottomInset=mobile?72+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-bottom)')))||0):pad;
-    const minTop=Math.min(topInset,Math.max(pad,window.innerHeight-r.height-pad));
-    const maxTop=Math.max(minTop,window.innerHeight-r.height-bottomInset);
-    const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,r.left));
+    const vv=window.visualViewport;
+    const vw=vv?.width||window.innerWidth;
+    const vh=vv?.height||window.innerHeight;
+    const topInset=mobile?(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topH'))||112)+8+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')))||0):pad;
+    const bottomInset=mobile?72+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')))||0):pad;
+    const minTop=Math.min(topInset,Math.max(pad,vh-r.height-pad));
+    const maxTop=Math.max(minTop,vh-r.height-bottomInset);
+    const left=Math.max(pad,Math.min(vw-r.width-pad,r.left));
     const top=Math.max(minTop,Math.min(maxTop,r.top));
-    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.transform='none';
+    writePosition(left,top);
   };
   const persist=()=>{
     const r=dock.getBoundingClientRect();
     try{localStorage.setItem(KEY,JSON.stringify({
       left:Math.round(r.left),top:Math.round(r.top),
-      orientation:dock.dataset.orientation||'horizontal'
+      orientation:dock.dataset.orientation||'horizontal',
+      userPositioned
     }));}catch(e){}
   };
   const setOrientation=(orientation)=>{
@@ -8488,6 +8516,11 @@ document.addEventListener('visibilitychange', ()=>{
   setOrientation(isMobile()?'vertical':(saved.orientation||'horizontal'));
   if(!isMobile() && Number.isFinite(+saved.left)&&Number.isFinite(+saved.top)){
     dock.style.left=saved.left+'px';dock.style.top=saved.top+'px';dock.style.transform='none';
+  } else if(isMobile()&&userPositioned){
+    dock.classList.add('user-positioned');
+    dock.style.setProperty('--dock-user-left',(+saved.left)+'px');
+    dock.style.setProperty('--dock-user-top',(+saved.top)+'px');
+    dock.style.left=(+saved.left)+'px';dock.style.top=(+saved.top)+'px';dock.style.transform='none';
   } else if(isMobile()){
     dock.style.left='6px';dock.style.top='120px';dock.style.transform='none';
   }
@@ -8503,7 +8536,7 @@ document.addEventListener('visibilitychange', ()=>{
   const beginDrag=(e)=>{
     const r=dock.getBoundingClientRect();
     if(!r.width||!r.height)return;
-    drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,pointerId:e.pointerId};
+    drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,pointerId:e.pointerId,moved:false};
     dock.style.bottom='auto';
     dock.classList.add('is-dragging');
     try{grip.setPointerCapture(e.pointerId);}catch(_){}
@@ -8517,8 +8550,16 @@ document.addEventListener('visibilitychange', ()=>{
     const vw=window.visualViewport?.width||window.innerWidth;
     const left=Math.max(pad,Math.min(vw-r.width-pad,drag.left+e.clientX-drag.x));
     const top=Math.max(pad,Math.min(vh-r.height-pad,drag.top+e.clientY-drag.y));
+    if(Math.abs(e.clientX-drag.x)>2||Math.abs(e.clientY-drag.y)>2){
+      drag.moved=true;userPositioned=true;
+      dock.classList.add('user-positioned');
+    }
     dock.style.left=left+'px';dock.style.top=top+'px';dock.style.right='auto';
     dock.style.bottom='auto';dock.style.transform='none';
+    if(userPositioned){
+      dock.style.setProperty('--dock-user-left',left+'px');
+      dock.style.setProperty('--dock-user-top',top+'px');
+    }
     e.preventDefault();
   };
   const stopDrag=(e)=>{
@@ -8557,13 +8598,18 @@ document.addEventListener('visibilitychange', ()=>{
     const bottomReserve=64+(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'))||0);
     const maxH=Math.max(120,vh-top-bottomReserve);
     setOrientation('vertical');
-    dock.style.position='fixed';dock.style.left='6px';dock.style.right='auto';
-    dock.style.top=top+'px';dock.style.bottom='auto';dock.style.transform='none';
+    dock.style.position='fixed';dock.style.right='auto';
+    if(!userPositioned){
+      dock.style.left='6px';dock.style.top=top+'px';dock.style.bottom='auto';dock.style.transform='none';
+    }
     dock.style.width='48px';dock.style.minWidth='48px';dock.style.maxWidth='48px';
     dock.style.height='auto';dock.style.maxHeight=maxH+'px';
     dock.style.zIndex='75';
     dock.style.pointerEvents='auto';
     if(vw<360)dock.style.width=dock.style.minWidth=dock.style.maxWidth='46px';
+    // После изменения размеров ограничиваем сохранённую позицию, но не
+    // возвращаем панель к стартовому левому краю.
+    if(userPositioned)requestAnimationFrame(clampPos);
   };
   const scheduleMobileDockLayout=()=>{
     requestAnimationFrame(()=>requestAnimationFrame(syncMobileDockLayout));
