@@ -7,7 +7,7 @@ const scopeKey = new URL(self.registration.scope).pathname
 const CACHE_PREFIX = 'greensim-v6-' + scopeKey + '-';
 // Версия 2: принудительно обновляем установленную PWA после фикса прокрутки меню.
 // Версия 3: мобильная шапка и прокручиваемая панель управления.
-const CACHE = CACHE_PREFIX + '7';;
+const CACHE = CACHE_PREFIX + '8';
 const CORE = ['./', './index.html', './manifest.webmanifest',
               './icons/icon-192.png', './icons/icon-512.png'];
 
