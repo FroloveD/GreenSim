@@ -15,6 +15,7 @@ async function shot(page, file){
   page.on('console',m=>{ if(m.type()==='error') errs.push('CONSOLE: '+m.text()); });
 
   await page.goto('http://localhost:8080/index.html?s=1', { waitUntil:'domcontentloaded', timeout:60000 });
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
   await page.waitForTimeout(700);
   await page.click('[data-crop="cucumber"]');
   await page.click('#startBtn');
@@ -37,6 +38,7 @@ async function shot(page, file){
   console.log('баннер:', JSON.stringify(banner));
   await shot(page, shotFile('61_resume_banner.png'));
 
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // после перезагрузки меню открывается снова
   await page.click('#btnResume');
   // сразу замораживаем: иначе за секунду ожидания мир успевает прожить время
   // и деньги расходятся не из-за ошибки сохранения, а из-за хода игры

@@ -63,6 +63,7 @@ const { shotFile } = require('./paths');
   await page.waitForTimeout(500);
   await page.evaluate(()=>setPage('settings'));
   await page.waitForTimeout(200);
+  await page.evaluate(()=>{ try{ VG.settingsTab && VG.settingsTab('view'); }catch(e){} });
   await page.click('#btnCamInv'); await page.waitForTimeout(150);
   const inv = await page.evaluate(()=>({inv:camInvertY, label:$('btnCamInv').textContent.trim(),
     saved: (()=>{ try{ return localStorage.getItem('vgCamInvert'); }catch(e){ return 'n/a'; } })()}));

@@ -19,7 +19,15 @@ const num = v => Math.round(v).toLocaleString('ru-RU');
 
 let world = null;
 let page = 'greenhouse';
-let speed = 64, paused = false;   // скорость = игровых часов за реальную МИНУТУ
+/* Скорость = игровых часов за реальную минуту. Новый сезон начинается
+   с 4× (по умолчанию), но выбор игрока запоминается между сессиями. */
+const SPEEDS = [1,4,16,32,64,480], SPEED_START = 4;
+function speedStart(){
+  try { const v = +localStorage.getItem('vgSpeed'); if (SPEEDS.includes(v)) return v; } catch(e){}
+  return SPEED_START;
+}
+function speedSave(v){ try { localStorage.setItem('vgSpeed', String(v)); } catch(e){} }
+let speed = SPEED_START, paused = false;
 let acc = 0, lastT = performance.now(), uiT = 0;
 let fc = null, endShown = false;
 const pending = { profile:'farm', crop:'tomato', weather:'normal', difficulty:'normal', campaign:false, sys:'soil',
@@ -35,27 +43,45 @@ function toast(msg){
 }
 
 /* ---------------- Звук: синтез в браузере, без файлов ----------------
-   Ни одного mp3: всё собирается из осцилляторов и шума на WebAudio.
+   Ни одного mp3: и события, и фон собираются из осцилляторов и шума на WebAudio.
    Контекст создаётся только после первого действия игрока (иначе браузер его
-   глушит), настройка «звук и громкость» лежит отдельным ключом и переживает
-   очистку сейва. Где WebAudio нет (старый браузер, jsdom в тестах) — молча ничего. */
+   глушит), настройка «звук, громкость и фоновая сцена» лежит отдельным ключом
+   и переживает очистку сейва. Где WebAudio нет (старый браузер, jsdom) — тишина.
+
+   Фон — это сцена, а не привязка к миру: игрок выбирает атмосферу сам, и она
+   не прыгает вместе с погодой. Исключение одно — сцена «Теплица»: там гул
+   форточек и капель осмысленно следуют за вентиляцией и влажностью субстрата. */
 const SND_KEY = 'vg_sound_v1';
+const SOUND_PRESETS = [
+  {id:'off',        label:'Без фонового звука',            note:'тишина между событиями'},
+  {id:'lounge',     label:'Лаунж · мягкий эмбиент',        note:'низкие аккорды, медленный темп'},
+  {id:'nature',     label:'Природа · птицы и ветер',       note:'ветер в листве и редкие птицы'},
+  {id:'rain',       label:'Дождь · спокойный ливень',      note:'ровный шум дождя и капли по стеклу'},
+  {id:'greenhouse', label:'Теплица · вентиляция и воздух', note:'гул форточек и капель по влажности'},
+  {id:'night',      label:'Ночной сад · сверчки и ветер',  note:'сверчки на низком ветру'}
+];
 const sndCfg = (()=>{
-  const def = {on:true, vol:0.7, amb:true};
+  const def = {on:true, vol:0.7, preset:'greenhouse'};
   try {
     const raw = localStorage.getItem(SND_KEY);
-    if (raw){ const o = JSON.parse(raw);
-      return {on: o.on !== false, vol: clamp(o.vol === undefined ? 0.7 : +o.vol, 0, 1),
-              amb: o.amb !== false}; }
+    if (raw){
+      const o = JSON.parse(raw);
+      let preset = (typeof o.preset === 'string' && SOUND_PRESETS.some(p=>p.id===o.preset)) ? o.preset : null;
+      // старые настройки знали только флаг amb: true — «Теплица», false — тишина
+      if (preset === null) preset = (o.amb === false) ? 'off' : 'greenhouse';
+      return {on: o.on !== false, vol: clamp(o.vol === undefined ? 0.7 : +o.vol, 0, 1), preset};
+    }
   } catch(e){}
   return def;
 })();
 function sndSave(){
-  try { localStorage.setItem(SND_KEY, JSON.stringify({on:sndCfg.on, vol:sndCfg.vol, amb:sndCfg.amb})); } catch(e){}
+  try { localStorage.setItem(SND_KEY, JSON.stringify({on:sndCfg.on, vol:sndCfg.vol, preset:sndCfg.preset})); } catch(e){}
 }
 const SFX = (()=>{
   let ctx = null, master = null, noiseBuf = null, armed = false;
-  let ambFan = null, ambGain = null, ambLevel = 0, dripLevel = 0, dripTimer = 0;
+  let bed = null, bedTimer = 0;            // bed — подложка сцены, bedTimer — её редкие события
+  let ambGain = null;                      // громкость гула в сцене «Теплица»
+  let ambLevel = 0, dripLevel = 0, dripTimer = 0;
   const lastAt = {};                       // троттлинг: сбор пачкой не должен трещать
   const hasAudio = ()=> typeof window !== 'undefined' && !!(window.AudioContext || window.webkitAudioContext);
   function ensure(){
@@ -73,33 +99,147 @@ const SFX = (()=>{
     } catch(e){ ctx = null; }
     return ctx;
   }
-  /* первое действие игрока: разбудить контекст */
+  /* первое действие игрока: разбудить контекст и запустить сцену */
   function arm(){
     ensure();
     if (!ctx) return false;
-    ensureAmbient();
     if (ctx.state === 'suspended' && ctx.resume) { try { ctx.resume(); } catch(e){} }
     armed = true;
+    if (sndCfg.preset !== 'off' && !bed) startBed();
     return true;
   }
   function syncGain(){
     if (master) master.gain.value = sndCfg.on ? sndCfg.vol*0.45 : 0;
   }
-  /* ---------- фон теплицы: вентилятор гудит, капель капает ----------
-     Гул — это тот же буфер шума, но зацикленный и сильно отфильтрованный: он
-     не «звучит», а создаёт ощущение работающей теплицы. Громкость ведёт за собой
-     форточки и обдув, капель — за влажностью субстрата. Всё на минимуме: фон не
-     должен спорить с событийными звуками. */
-  function ensureAmbient(){
-    if (!ctx || ambFan) return;
-    ambFan = ctx.createBufferSource();
-    ambFan.buffer = noiseBuf; ambFan.loop = true;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
-    bp.frequency.value = 210; bp.Q.value = 0.7;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
-    ambGain = ctx.createGain(); ambGain.gain.value = 0;
-    ambFan.connect(bp); bp.connect(lp); lp.connect(ambGain); ambGain.connect(master);
-    try { ambFan.start(); } catch(e){}
+
+  /* ---------- слои сцены ----------
+     Один общий gain на всю подложку: сцены переключаются плавным крестом, а не
+     щелчком. Шум — тот же буфер, что и в событиях, но зацикленный и отфильтрованный:
+     он не «звучит», а создаёт ощущение места. */
+  function bedGainNode(){
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.connect(master);
+    return g;
+  }
+  function bedNoise(type, freq, q, level, gainValue){
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ctx.createGain(); g.gain.value = gainValue * level;
+    src.connect(f); f.connect(g); g.connect(bed.gain);
+    try { src.start(); } catch(e){}
+    bed.nodes.push({stop:()=>{ try{ src.stop(); }catch(e){} }});
+    return g;
+  }
+  function bedTone(freq, type, gainValue, lp){
+    const osc = ctx.createOscillator(); osc.type = type || 'sine'; osc.frequency.value = freq;
+    const g = ctx.createGain(); g.gain.value = gainValue;
+    if (lp){ const f = ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value = lp; osc.connect(f); f.connect(g); }
+    else osc.connect(g);
+    g.connect(bed.gain);
+    try { osc.start(); } catch(e){}
+    bed.nodes.push({stop:()=>{ try{ osc.stop(); }catch(e){} }});
+    return g;
+  }
+  function stopBed(fade){
+    if (!bed) return;
+    const old = bed;
+    bed = null; ambGain = null;
+    if (bedTimer){ clearTimeout(bedTimer); bedTimer = 0; }
+    const f = fade === undefined ? 0.35 : fade;
+    try {
+      old.gain.gain.cancelScheduledValues(ctx.currentTime);
+      old.gain.gain.setValueAtTime(old.gain.gain.value, ctx.currentTime);
+      old.gain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + f);
+    } catch(e){}
+    setTimeout(()=>{ old.nodes.forEach(n=>n.stop()); try{ old.gain.disconnect(); }catch(e){} }, Math.round(f*1000) + 60);
+  }
+  function startBed(){
+    if (!ctx) return false;
+    stopBed(0.2);
+    bed = {gain: bedGainNode(), nodes: [], kind: sndCfg.preset};
+    const level = 1;
+    switch (sndCfg.preset){
+      case 'lounge':
+        bedTone(110, 'sine', 0.030*level, 400);
+        bedTone(164.8, 'sine', 0.022*level, 500);
+        bedNoise('lowpass', 520, 0.4, level, 0.014);
+        break;
+      case 'nature':
+        bedNoise('bandpass', 420, 0.35, level, 0.050);
+        bedNoise('bandpass', 1250, 0.6, level, 0.018);
+        break;
+      case 'rain':
+        bedNoise('bandpass', 1900, 0.55, level, 0.055);
+        bedNoise('highpass', 3200, 0.5, level, 0.020);
+        break;
+      case 'greenhouse': {
+        // гул форточек: тот же шум, но узко отфильтрованный и с реактивной громкостью
+        const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+        const bp = ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value = 210; bp.Q.value = 0.7;
+        const lp = ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value = 900;
+        ambGain = ctx.createGain(); ambGain.gain.value = 0;
+        src.connect(bp); bp.connect(lp); lp.connect(ambGain); ambGain.connect(bed.gain);
+        try { src.start(); } catch(e){}
+        bed.nodes.push({stop:()=>{ try{ src.stop(); }catch(e){} }});
+        bedNoise('lowpass', 700, 0.4, level, 0.012);   // ровный «воздух» помещения
+        break;
+      }
+      case 'night':
+        bedNoise('bandpass', 300, 0.3, level, 0.038);
+        bedTone(82, 'sine', 0.016*level, 300);
+        break;
+      default:
+        break;
+    }
+    try { bed.gain.gain.setTargetAtTime(1, ctx.currentTime, 0.5); } catch(e){}
+    bedLoop();
+    return true;
+  }
+  /* редкие события сцены: аккорд, птица, капля, сверчок. Планируются сами,
+     поэтому не зависят от частоты кадров и не сыпятся пачкой при сворачивании. */
+  function bedLoop(){
+    if (!bed || !ctx) return;
+    const kind = bed.kind;
+    const later = (lo, hi, fn)=>{ bedTimer = setTimeout(()=>{ bedTimer = 0; if (bed && bed.kind === kind){ fn(); bedLoop(); } }, lo + Math.random()*(hi-lo)); };
+    switch (kind){
+      case 'lounge':  later(6000, 9500, loungeChord); break;
+      case 'nature':  later(2600, 5600, birdChirp);  break;
+      case 'rain':    later(1100, 2900, rainDrop);   break;
+      case 'night':   later(1200, 2400, cricket);    break;
+      case 'greenhouse': later(900, 1800, greenhouseDrip); break;
+      default: break;
+    }
+  }
+  function loungeChord(){
+    if (!bed || sndCfg.vol <= 0) return;
+    const roots = [130.8, 146.8, 164.8, 196.0];
+    const root = roots[(Math.random()*roots.length)|0];
+    const chord = [root, root*1.25, root*1.5];
+    chord.forEach((f,i)=>{
+      try { tone({type:'triangle', f0:f, dur:2.6, gain:0.030, at:i*0.06, attack:0.9, lp:1200}); } catch(e){}
+    });
+  }
+  function birdChirp(){
+    const n = 2 + ((Math.random()*3)|0);
+    for (let i=0;i<n;i++){
+      const f0 = 1900 + Math.random()*1400;
+      try { tone({f0, f1:f0*(0.72 + Math.random()*0.5), dur:0.07 + Math.random()*0.06,
+                  gain:0.045, at:i*(0.09 + Math.random()*0.05), type:'sine'}); } catch(e){}
+    }
+  }
+  function rainDrop(){
+    try { tone({f0:1400 + Math.random()*1200, f1:700, dur:0.05, gain:0.018, type:'sine'}); } catch(e){}
+  }
+  function cricket(){
+    const pulses = 3 + ((Math.random()*3)|0);
+    const base = 4100 + Math.random()*500;
+    for (let i=0;i<pulses;i++){
+      try { tone({f0:base, dur:0.022, gain:0.020, at:i*0.045, type:'sine'}); } catch(e){}
+    }
+  }
+  function greenhouseDrip(){
+    if (dripLevel > 0.05 && Math.random() < dripLevel) drip();
   }
   function drip(){
     if (!ctx || !sndCfg.on || sndCfg.vol <= 0) return;
@@ -115,24 +255,14 @@ const SFX = (()=>{
     osc.connect(g); g.connect(master);
     osc.start(t0); osc.stop(t0 + 0.2);
   }
-  function ambientTick(){
-    if (!ctx) return;
-    const want = (sndCfg.on && sndCfg.amb && sndCfg.vol > 0) ? ambLevel : 0;
-    if (ambGain) ambGain.gain.setTargetAtTime(want*0.055*sndCfg.vol, ctx.currentTime, 0.6);
-    if (want <= 0.01) return;
-    // капель: редкие капли, темп зависит от влажности, а не от таймера кадра
-    if (dripLevel > 0.05 && !dripTimer){
-      dripTimer = setTimeout(()=>{
-        dripTimer = 0;
-        if (sndCfg.on && sndCfg.amb && Math.random() < dripLevel) drip();
-      }, 550 + Math.random()*900);
-    }
-  }
+  /* Мир сообщает, где что шумит. Громкость гула ведёт за собой форточки, капель —
+     за влажностью; но звучит это только в сцене «Теплица». */
   function ambient(o){
-    ambLevel = clamp(o && o.fan || 0, 0, 1);
-    dripLevel = clamp(o && o.drip || 0, 0, 1);
-    if (ctx) ensureAmbient();
-    ambientTick();
+    ambLevel = clamp((o && o.fan) || 0, 0, 1);
+    dripLevel = clamp((o && o.drip) || 0, 0, 1);
+    if (!ctx || sndCfg.preset !== 'greenhouse' || !ambGain) return;
+    const want = (sndCfg.on && sndCfg.vol > 0) ? ambLevel : 0;
+    try { ambGain.gain.setTargetAtTime(want*0.055*sndCfg.vol, ctx.currentTime, 0.6); } catch(e){}
   }
   function tone(o){
     const t0 = ctx.currentTime + (o.at||0);
@@ -225,17 +355,32 @@ const SFX = (()=>{
     lastAt[name] = now;
     try { r(opt || {}); return true; } catch(e){ return false; }
   }
+  function setPreset(v){
+    sndCfg.preset = SOUND_PRESETS.some(p=>p.id===v) ? v : 'off';
+    sndSave();
+    if (sndCfg.preset === 'off' || !sndCfg.on) stopBed(0.25);
+    else if (armed && ctx && ctx.state === 'running') startBed();
+    return sndCfg.preset;
+  }
   return {
     arm, play, ambient,
-    get amb(){ return sndCfg.amb; },
-    setAmb(v){ sndCfg.amb = !!v; sndSave(); return sndCfg.amb; },
-    ambState(){ return {fan:ambLevel, drip:dripLevel, on:sndCfg.amb, gain: ambGain ? ambGain.gain.value : 0}; },
+    presets: ()=>SOUND_PRESETS.map(p=>({id:p.id, label:p.label, note:p.note})),
+    get preset(){ return sndCfg.preset; },
+    presetLabel(){ const p = SOUND_PRESETS.find(x=>x.id===sndCfg.preset); return p ? p.label : SOUND_PRESETS[0].label; },
+    setPreset,
+    // «фон теплицы» остался как частный случай сцены: им пользуются старые кнопки и тесты
+    get amb(){ return sndCfg.preset === 'greenhouse'; },
+    setAmb(v){ return setPreset(v ? 'greenhouse' : 'off') === 'greenhouse'; },
+    ambState(){ return {fan:ambLevel, drip:dripLevel, on: sndCfg.preset === 'greenhouse',
+                        gain: ambGain ? ambGain.gain.value : 0, preset: sndCfg.preset}; },
     names: ()=>Object.keys(RECIPES),
     get on(){ return sndCfg.on; },
     get vol(){ return sndCfg.vol; },
-    setOn(v){ sndCfg.on = !!v; sndSave(); syncGain(); return sndCfg.on; },
+    setOn(v){ sndCfg.on = !!v; sndSave(); syncGain();
+              if (!sndCfg.on) stopBed(0.2); else if (armed && ctx && ctx.state === 'running' && sndCfg.preset !== 'off' && !bed) startBed();
+              return sndCfg.on; },
     setVol(v){ sndCfg.vol = clamp(+v || 0, 0, 1); sndSave(); syncGain(); return sndCfg.vol; },
-    state(){ return { on:sndCfg.on, vol:sndCfg.vol, armed, ctx: !!ctx,
+    state(){ return { on:sndCfg.on, vol:sndCfg.vol, preset:sndCfg.preset, bed: !!bed, armed, ctx: !!ctx,
                       running: !!(ctx && ctx.state === 'running') }; }
   };
 })();
@@ -360,6 +505,7 @@ function clearSave(){
 }
 function applyLoadedWorld(pack, silent){
   world = pack.world;
+  syncUserRecipes();                       // коллекция рецептов едет между сезонами
   // пока вкладка была закрыта, время шло: догоняем по реальным часам (максимум 3 суток)
   let away = null;
   try {
@@ -372,6 +518,9 @@ function applyLoadedWorld(pack, silent){
     setTimeout(()=>toast(`Пока вас не было ${hh}: ${away.kg>=0.5?'собрано '+num(away.kg)+' кг · ':''}баланс ${away.money>=0?'+':''}${money(away.money)}`), 700);
   }
   cam.plant = 0; cam.mode = 'free'; acc = 0; paused = false; endShown = false; fc = null;
+  speed = speedStart();
+  paintSpeed(true);            // 480× в кампании спрятать, если сохранение кампании
+  if (typeof menuClose === 'function') menuClose();
   tutorDone = true;                       // опытный игрок продолжает сезон, обучение не нужно
   $('tutor').classList.remove('on');
   $('start').classList.remove('on');
@@ -400,8 +549,11 @@ function downloadSave(){
   } catch(e){ toast('Скачивание заблокировано браузером — используйте текст сохранения'); }
 }
 function loadFromText(text){
+  if (typeof text !== 'string' || !text.length) return toast('Пустой файл');
+  if (text.length > SAVE_MAX_BYTES)
+    return toast('Файл больше '+Math.round(SAVE_MAX_BYTES/1048576)+' МБ — это не сохранение игры');
   try { applyLoadedWorld(deserializeWorld(text)); }
-  catch(e){ toast('Не получилось: '+e.message); }
+  catch(e){ toast('Сохранение не подходит: '+e.message); }
 }
 
 /* ---------------- перерисовка без «дрожи» ----------------
@@ -604,6 +756,7 @@ function renderResumeBox(){
 }
 
 function startGame(){
+  if (typeof menuClose === 'function') menuClose();   // сезон стартует — меню режимов больше не нужно
   const seed = 20260415 + (pending.weather==='cloudy'?7:0) + (pending.weather==='hot'?13:0) + (pending.crop.length*3);
   world = makeWorld({ profile:pending.campaign?'balcony':pending.profile, crop:pending.crop, weather:pending.weather,
                       difficulty:pending.difficulty, seed, campaign:pending.campaign,
@@ -613,14 +766,15 @@ function startGame(){
                       sys:(pending.campaign && pending.sys && GROW_SYS[pending.sys] && GROW_SYS[pending.sys].ch>0)
                           ? 'soil' : pending.sys });
   if (pending.weather === 'real') refreshRealWeather(false);   // подтянем архив в фоне
-  tutorStep = 0; tutorDone = false; resetTutorFlags();
-  cam.plant = 0; cam.mode = 'free'; paused = false; speed = 64;
+  tutorStep = 0; tutorDone = false; resetTutorFlags(); tutorScrollDone.clear();
+  syncUserRecipes();
+  cam.plant = 0; cam.mode = 'free'; paused = false; speed = speedStart();
   acc = 0; lastT = performance.now(); endShown = false; fc = null;
   if (typeof FX !== 'undefined') FX.length = 0;
   seenBills = (world.util && world.util.bills) ? world.util.bills.length : 0;
   $('start').classList.remove('on');
   $('pred').classList.remove('on');
-  document.querySelectorAll('.spd').forEach(b=>b.classList.toggle('on', b.dataset.s==='64'));
+  paintSpeed(true);
   $('btnPause').classList.remove('on'); $('btnPause').textContent='⏸';
   setPage('greenhouse');
   renderAll();
@@ -631,9 +785,11 @@ function startGame(){
     : 'Сезон начат: '+CROPS[world.crop].name+', '+PROFILES[world.profile].area+' м², '
       +DIFFICULTY[world.diffId].name.toLowerCase()+' сложность'
       +((world.startKit&&world.startKit.length)?' · балкон уже утеплён, обогреватель стоит':''));
-  if (world.mail.length) setTimeout(()=>toast('В почте письмо от тёти Розы'), 2400);
+  if (world.mail.some(m=>!m.read)) setTimeout(()=>toast('В почте письмо от тёти Розы'), 2400);
 }
 
+speed = speedStart();               // прошлый выбор игрока, иначе 4×
+paintSpeed(true);                   // разметка не задаёт активную скорость — красим сами
 /* ---------------- роутер ---------------- */
 function setPage(p){
   page = p;
@@ -643,22 +799,30 @@ function setPage(p){
   document.querySelectorAll('.page').forEach(e=>e.classList.remove('on'));
   $('page-'+p).classList.add('on');
   canvas.style.display = (p==='greenhouse') ? 'block' : 'none';
-  if (p==='shop') renderShop();
-  if (p==='settings') renderSettings();
+  if (p==='shop'){ renderShop(); tutorFlags.shop = true; }
+  if (p==='settings'){ renderSettings(); tutorFlags.settings = true; }
+  if (p==='shop' || p==='settings') tutorFlags[p] = true;
   renderTutor();
+  // на магазине и в параметрах игровой цикл отдыхает — обучение двигаем сами
+  if (typeof tutorTick === 'function') tutorTick();
 }
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setPage(b.dataset.tab));
 
 /* высота верхней панели измеряется, а не угадывается: если она переносится
    на две строки (узкий экран, много кнопок), под неё подстроятся и колонки, и шторка */
 let _topH = 0;
+let _topB = 0;
 function syncTopH(){
   const t = document.getElementById('top');
   if (!t) return;
-  const h = Math.round(t.getBoundingClientRect().height);
+  const r = t.getBoundingClientRect();
+  const h = Math.round(r.height), b = Math.round(r.bottom);
   const root = document.documentElement;
   if (!root || !root.style || !root.style.setProperty) return;
   if (h > 10 && h !== _topH){ _topH = h; root.style.setProperty('--topH', h + 'px'); }
+  // нижняя кромка нужна подсказке обучения: --topH — это высота, а шапка ещё
+  // отступает от края на 8 px, из-за чего подсказка липла к вкладкам
+  if (b > 10 && b !== _topB){ _topB = b; root.style.setProperty('--topB', b + 'px'); }
 }
 
 /* ---------------- раскладка: планшет и телефон ----------------
@@ -686,7 +850,8 @@ const SHEET_TABS = {
     {k:'money',   t:'Деньги', p:['finance']},
     {k:'tasks',   t:'Дела',   p:['goals','missions']},
     {k:'stock',   t:'Склад',  p:['stock','contracts','net']},
-    {k:'mail',    t:'Почта',  p:['mail','log']}
+    {k:'mail',    t:'Почта',  p:['mail']},
+    {k:'log',     t:'Журнал', p:['log']}
   ]
 };
 let sheetTab = null;
@@ -721,6 +886,7 @@ function buildDock(){
 }
 function toggleSheet(k){
   sheetTab = (sheetTab===k) ? null : k;
+  if (sheetTab === 'log') logSeen();
   bodyCls('toggle','sheet-open', !!sheetTab);
   buildDock();
   if (sheetTab) renderAll();
@@ -771,6 +937,30 @@ function renderTop(){
 }
 
 /* ---------------- дашборд: датчики ---------------- */
+/* ---------- пиктограммы датчиков ----------
+   Раньше каждая строка была полоской: прогресс-бар не говорил ни что это за
+   величина, ни где норма, а на телефоне пять полосок сливались в одну стену.
+   Теперь у датчика пиктограмма, название словами, значение и цель рядом.
+   Иконки — inline-SVG контуром, без эмодзи, как и остальные в интерфейсе.   */
+const SENSOR_ICONS = {
+  temp:'<path d="M8 2.2a1.6 1.6 0 0 1 1.6 1.6v5a3 3 0 1 1-3.2 0v-5A1.6 1.6 0 0 1 8 2.2z"/><path d="M8 5.4v4.4"/>',
+  rh:'<path d="M8 2.4c2.3 2.7 3.4 4.4 3.4 6a3.4 3.4 0 1 1-6.8 0c0-1.6 1.1-3.3 3.4-6z"/>',
+  co2:'<circle cx="6.2" cy="8.6" r="3.2"/><circle cx="11.2" cy="5.2" r="1.7"/><circle cx="12" cy="10.8" r="1.1"/>',
+  par:'<circle cx="8" cy="8" r="2.5"/><path d="M8 1.6v1.7M8 12.7v1.7M1.6 8h1.7M12.7 8h1.7M3.4 3.4l1.2 1.2M11.4 11.4l1.2 1.2M12.6 3.4l-1.2 1.2M4.6 11.4l-1.2 1.2"/>',
+  dli:'<circle cx="8" cy="6.2" r="2.5"/><path d="M2.4 12.2h11.2M8 1.2v1.4M3.2 2.6l1 1M12.8 2.6l-1 1"/>',
+  moist:'<path d="M2.4 6.4c1.3-1 2.5 1 3.8 0s2.5 1 3.8 0 2.3 1 3.6.3"/><path d="M2.4 10.2c1.3-1 2.5 1 3.8 0s2.5 1 3.8 0 2.3 1 3.6.3"/>',
+  disease:'<path d="M3.2 12.4c0-4.4 2.6-7.4 7.4-8.1.6 4.7-2 7.7-7.4 8.1z"/><circle cx="6.6" cy="9.6" r=".9"/><circle cx="8.8" cy="7.6" r=".8"/>',
+  lamp:'<path d="M5.6 9.2a3.2 3.2 0 1 1 4.8 0c-.5.5-.7 1-.7 1.7H6.3c0-.7-.2-1.2-.7-1.7z"/><path d="M6.6 12.8h2.8"/>'
+};
+function sensor(icon, label, value, cls, target, title){
+  return `<div class="g${cls?' '+cls:''}"${title?` title="${title}"`:''}>`
+    + `<span class="gi" aria-hidden="true"><svg viewBox="0 0 16 16">${SENSOR_ICONS[icon]||''}</svg></span>`
+    + `<span class="gl">${label}</span>`
+    + `<b>${value}</b>`
+    + (target?`<span class="gt">${target}</span>`:'')
+    + `</div>`;
+}
+/* старая полоска осталась для прогноза и склада — там она к месту */
 function gauge(label, val, min, max, unit, cls, digits){
   const pct = clamp((val-min)/(max-min),0,1)*100;
   // единица: проценты и градусы липнут к числу так, как их пишут в отчётах
@@ -816,27 +1006,43 @@ function soilCls(w){
   return st.key==='dry' || st.key==='wilt' ? 'hot' : (st.key==='wet' ? 'cold' : '');
 }
 function renderGauges(){
-  const m = world.meas, C = CROPS[world.crop];
+  const m = world.meas, C = CROPS[world.crop], c = world.ctrl;
   const tCls = m.temp>C.heatTol ? 'hot' : (m.temp<C.coldTol ? 'cold' : '');
+  const D = dliInfo(world);
+  const Dcls = D.ref < D.min ? 'cold' : (D.ref > D.max ? 'hot' : '');
+  const soil = soilState(world);
+  const sCls = soil.sev==='bad' ? 'hot' : (soil.sev==='warn' ? 'cold' : '');
+  const moist = (m.moist===undefined ? world.moist : m.moist);
+  const num1 = v => Number.isInteger(v) ? String(v) : nf(v,1);
+  const tgt = `${num1(c.heatSet)}–${num1(c.ventSet)}`;
+  const dliTitle = `Свет за сутки (DLI): сегодня ${nf(D.val,1)}, вчера ${nf(D.yest,1)} из ${D.tgt} моль/м². `
+                 + `Норма ${D.min}–${D.max}. Световой день ${nf(D.day,1)} ч, лампа ${nf(D.lampHours,1)} ч.`;
   $('gauges').innerHTML =
-    gauge('T', m.temp, 5, 38, '°C', tCls) +
-    gauge('RH', m.rh, 30, 99, '%', m.rh>C.rhMax?'hot':'', 0) +
-    gauge('CO₂', m.co2, 330, 1200, ' ppm', '', 0) +
-    gauge('PAR', world.light.meanLeaf, 0, 600, '', '', 0) +
-    (()=>{ const D = dliInfo(world);
-      const cls = D.ref < D.min ? 'cold' : (D.ref > D.max ? 'hot' : '');
-      return `<div class="g" title="Свет за сутки (DLI): сегодня ${nf(D.val,1)}, вчера ${nf(D.yest,1)} из ${D.tgt} моль/м². Норма ${D.min}–${D.max}. Световой день ${nf(D.day,1)} ч, лампа ${nf(D.lampHours,1)} ч.">
-        <span>DLI</span><div class="bar"><i class="${cls}" style="width:${clamp(D.val/Math.max(1,D.tgt),0,1)*100}%"></i></div>
-        <b>${nf(D.val,1)}</b></div>`; })() +
-    gauge('влага', (m.moist===undefined?world.moist:m.moist), 0, 100, '%', soilCls(world), 0) +
-    gauge('болезнь', world.disease*100, 0, 100, '%', world.disease>0.4?'hot':'', 0) +
+    sensor('temp', 'Температура', nf(m.temp,1)+' °C', tCls, tgt,
+           `Термометр в кроне: сейчас ${nf(m.temp,1)} °C. Обогрев включается ниже ${nf(c.heatSet,1)} °C, `
+         + `вентиляция — выше ${nf(c.ventSet,1)} °C. Комфорт культуры ${C.coldTol}–${C.heatTol} °C.`) +
+    sensor('rh', 'Влажность', nf(m.rh,0)+' %', m.rh>C.rhMax?'hot':'', '≤'+nf(C.rhMax,0),
+           `Относительная влажность воздуха ${nf(m.rh,0)} %. Выше ${C.rhMax} % начинается конденсат `
+         + `и риск серой гнили — помогает вентиляция.`) +
+    sensor('co2', 'CO₂', nf(m.co2,0)+' ppm', '', world.has.co2 ? nf(c.co2Set,0) : 'нет',
+           world.has.co2
+             ? `Концентрация ${nf(m.co2,0)} ppm при цели ${nf(c.co2Set,0)} ppm. До 800 ppm при хорошем свете дают до +15 % фотосинтеза.`
+             : 'Клапана CO₂ нет: в помещении держится уличный уровень 420–500 ppm.') +
+    sensor('par', 'Свет', nf(world.light.meanLeaf,0), '', 'µmol',
+           `Фотосинтетически активное излучение на листе: ${nf(world.light.meanLeaf,0)} µmol/м²·с. `
+         + `Досветка поднимает это число, тень — опускает.`) +
+    sensor('dli', 'Свет (DLI)', nf(D.val,1), Dcls, `${D.min}–${D.max}`, dliTitle) +
+    sensor('moist', 'Влага', nf(moist,0)+' %', sCls, `${SOIL.dry}–${SOIL.wet}`,
+           `Датчик влаги в горшке: ${nf(moist,0)} %. Ниже ${SOIL.dry} % — сухо, выше ${SOIL.wet} % — перелив. `
+         + `Одна доза полива: +${waterDose(world).pct} %.`) +
+    sensor('disease', 'Болезни', nf(world.disease*100,0)+' %', world.disease>0.4?'hot':'', '',
+           'Доля поражённой листвы. Растёт при конденсате, загущении и переливе; '
+         + 'обрезайте нижние листья и держите влажность ниже предела.') +
     // корпус лампы остывает не мгновенно: пока он горячий, он греет и после выключения
     (()=>{ const warm = lampWarm(world), kw = lampHeatKW(world);
       if (warm < 0.03) return '';
-      const litres = Math.round(warm*100);
-      return `<div class="g" title="Корпус светильника ещё отдаёт тепло: ${litWord(warm)}. Это влияет на температуру и на счёт за отопление.">
-        <span>лампа</span><div class="bar"><i class="hot" style="width:${Math.round(warm*100)}%"></i></div>
-        <b>${nf(kw, kw>=10?0:2)} кВт</b></div>`; })();
+      return sensor('lamp', 'Лампа греет', nf(kw, kw>=10?0:2)+' кВт', 'hot', litWord(warm),
+        `Корпус светильника ещё отдаёт тепло: ${litWord(warm)}. Это влияет на температуру и на счёт за отопление.`); })();
   // подсказка о дрейфе датчиков
   const drift = Math.abs(world.drift.temp)+Math.abs(world.drift.rh)/10;
   const days = world.day - world.lastCalib;
@@ -853,8 +1059,189 @@ function renderGauges(){
   } else if (drift > 0.6 || days > 25){
     hint = `Датчики не калибровались ${days} дн. — показания могут врать`;
   }
-  $('driftHint').innerHTML = hint ? `<span style="color:var(--warn)">⚠ ${hint}</span>` : 'показания датчиков, не «истина»';
+  $('driftHint').innerHTML = hint ? `<span style="color:var(--warn)">⚠ ${hint}</span>` : 'по датчикам, не «истина»';
+  syncMainCtrl();
 }
+
+/* ---------------- обогрев и вентиляция прямо в панели датчиков ----------------
+   Те же уставки, что в «Параметрах»: ползунок двигает world.ctrl, а подпись
+   обновляется на месте — панель перерисовывается каждый тик, поэтому ползунки
+   живут в статичной разметке, а не в свежем HTML.                            */
+function syncMainCtrl(){
+  if (!world || !world.ctrl) return;
+  const c = world.ctrl;
+  const put = (id, val, txt)=>{
+    const s = $(id), v = $(id+'V');
+    if (s && document.activeElement !== s) s.value = val;
+    if (v) v.textContent = txt;
+  };
+  put('mcHeat', c.heatSet, nf(c.heatSet,1)+' °C');
+  put('mcVent', c.ventSet, nf(c.ventSet,1)+' °C');
+  // CO₂-уставка живёт здесь же: без клапана она бесполезна, поэтому до покупки
+  // строка погашена и подписана «нет клапана», а не спрятана — иначе игрок
+  // не понимает, что у обогащения воздуха вообще есть настройка
+  const co2El = $('mcCo2'), co2V = $('mcCo2V'), co2Row = $('mcCo2Row');
+  if (co2El){
+    const has = !!(world && world.has && world.has.co2);
+    co2El.disabled = !has;
+    if (co2Row) co2Row.classList.toggle('off', !has);
+    if (document.activeElement !== co2El) co2El.value = c.co2Set;
+    if (co2V) co2V.textContent = has ? nf(c.co2Set,0)+' ppm' : 'нет клапана';
+  }
+}
+[['mcHeat','heatSet'],['mcVent','ventSet'],['mcCo2','co2Set']].forEach(([id,key])=>{
+  const el = $(id); if (!el) return;
+  el.oninput = ()=>{
+    world.ctrl[key] = parseFloat(el.value);
+    const v = $(id+'V');
+    if (v) v.textContent = key === 'co2Set' ? nf(world.ctrl[key],0)+' ppm' : nf(world.ctrl[key],1)+' °C';
+  };
+  el.onchange = ()=>{
+    renderAll();
+    if (page === 'settings') renderSettings();     // ползунок в параметрах должен догнать
+    saveNow(false);
+  };
+});
+
+/* ---------------- разворот длинной панели ----------------
+   «Почему так» и «Экономика» не влезают в колонку целиком: кнопка ⤢ в заголовке
+   открывает тот же текст крупной карточкой поверх сцены. Содержимое копируется
+   из живой панели и обновляется вместе с ней; раскрытые разборы рисков при
+   обновлении сохраняются, а их обработчики в копии отключены — иначе клик в
+   модалке растягивал бы настоящую панель под сценой.                        */
+const ZOOM_PANELS = {
+  why:     {title:'Почему так', src:'diagnosis'},
+  finance: {title:'Экономика',  src:'finance'},
+  risks:   {title:'Риски',      src:'alerts'},
+  // журнал рисуем сами: в карточке нужен длинный список, а в панели — короткий.
+  // sig() — отпечаток содержимого: карточка не перерисовывается, пока журнал не изменился
+  // (124 строки = 35 мс innerHTML, а UI-тик зовёт отрисовку несколько раз в секунду).
+  // почта: в панели короткий список писем, в карточке — глава, репутация и все
+  // решения кампании: от них зависят следующие письма, и игрок вправе их видеть
+  mail:    {title:'Кампания: письма и решения', html:()=> mailZoomHTML(),
+            sig:()=> JSON.stringify((world && world.camp && world.camp.story) || {}) + '|' +
+                       ((world && world.mail.length) || 0) + '|' +
+                       (((world && world.camp && world.camp.archive) || []).length) + '|' +
+                       Math.round((world && world.rep) || 0)},
+  log:     {title:'Журнал событий', html:()=> logBarHTML() + logRows(150),
+            sig:()=> logFilter + '|' + ((world && world.log.length) || 0) + '|' +
+                       ((world && world.log[0] && world.log[0].m) || '')}
+};
+/* Подписи решений: ключи camp.story -> человеческий текст. Одно и то же решение
+   показывается по-разному в зависимости от того, что игрок выбрал.           */
+const STORY_LABELS = [
+  ['firstCustomer',  'Первый постоянный покупатель', 'требования записаны', 'письмо ещё не приходило'],
+  ['cafe',           'Кафе за углом',                'была тестовая поставка', 'отказ от поставки'],
+  ['quality',        'Контроль партии',              'введён',             'без контроля'],
+  ['backup',         'План Б без электричества',     'подготовлен',        'только памятка'],
+  ['cafeContract',   'Регулярные закупки кафе',      'согласованы',        'остались разовыми'],
+  ['roomSupplier',   'Запас субстрата',              'мелкими партиями',   'крупная закупка'],
+  ['greenhouseOrder','Большой заказ оптовику',       'проверенный объём',  'согласован весь объём'],
+  ['premiumBuyer',   'Новые магазины',               'учёт и график готовы','пока не расширялись'],
+  ['trustRepair',    'Претензии покупателей',        'разобраны',          'без ответа'],
+  ['networkPartner', 'Совместная логистика',         'запущена',           'остались независимыми'],
+  ['supplierBackup', 'Задержка поставщика',          'резервная закупка',  'ждали основную партию']
+];
+function storyDecisions(){
+  const st = (world && world.camp && world.camp.story) || {};
+  return STORY_LABELS.filter(([k])=>typeof st[k] === 'boolean')
+                     .map(([k, name, yes, no])=>({key:k, name, value:st[k], text:st[k] === true ? yes : no}));
+}
+function mailZoomHTML(){
+  if (!world || !world.camp) return '<div class="hint">Кампания не начата.</div>';
+  const ch = CHAPTERS[world.camp.ch];
+  const rep = Math.round((world.rep || 0) * 10) / 10;
+  const unread = world.mail.filter(m=>!m.read).length;
+  const dec = storyDecisions();
+  return `<div class="kv"><span>Глава</span><b>${world.camp.ch + 1}/${CHAPTERS.length} · ${ch.name}</b></div>
+    <div class="kv"><span>Репутация</span><b>${rep > 0 ? '+' : ''}${rep}</b></div>
+    <div class="kv"><span>Писем без ответа</span><b>${unread}</b></div>
+    <div class="hint" style="margin:6px 0 10px">${ch.note}</div>
+    <h3 style="margin:10px 0 6px">Решения кампании</h3>
+    ${dec.length ? dec.map(d=>`<div class="kv"><span>${esc(d.name)}</span><b style="color:${d.value ? 'var(--acc)' : 'var(--warn)'}">${esc(d.text)}</b></div>`).join('')
+                 : '<div class="hint">Решений пока нет: первые письма приходят в начале кампании.</div>'}`;
+}
+let zoomPanel = null;
+let zoomSig = null;
+function panelZoom(k){
+  const cfg = ZOOM_PANELS[k];
+  if (!cfg || !$('panelZoom')) return;
+  zoomPanel = k; zoomSig = null;
+  $('zoomTitle').textContent = cfg.title;
+  paintPanelZoom();
+  $('panelZoom').classList.add('on');
+}
+function paintPanelZoom(){
+  if (!zoomPanel) return;
+  const cfg = ZOOM_PANELS[zoomPanel], box = $('zoomBody');
+  if (!box) return;
+  if (cfg.html){                                     // карточка рисуется функцией
+    const sig = cfg.sig ? cfg.sig() : null;
+    if (sig !== null && sig === zoomSig) return;     // содержимое не изменилось
+    zoomSig = sig;
+    const top = box.scrollTop;
+    box.innerHTML = cfg.html();
+    box.scrollTop = top;
+    return;
+  }
+  const src = $(cfg.src);
+  if (!src) return;
+  // что раскрыто прямо сейчас в карточке: состояние могли поменять кодом или
+  // клавиатурой, и toggle приходит уже после перерисовки — терять это нельзя
+  const openNow = [...box.querySelectorAll('details[data-risk]')].filter(d=>d.open)
+    .map(d=>decodeURIComponent(d.dataset.risk || ''));
+  box.innerHTML = src.innerHTML;
+  // Разбор риска в карточке не работал: <details> открывался родным поведением,
+  // но следующий перерендер панели (несколько раз в секунду) возвращал его в
+  // закрытое состояние. Теперь раскрытие хранится в общем openRisks — карточка
+  // и панель смотрят в одно место и не расходятся.
+  box.querySelectorAll('details[data-risk]').forEach(d=>{
+    const key = decodeURIComponent(d.dataset.risk || '');
+    if (openNow.includes(key)) openRisks.add(key);     // раскрыли не кликом — запоминаем
+    d.open = openRisks.has(key);
+    // Событие toggle приходит отдельной задачей, и перерисовка карточки успевала
+    // сработать раньше него — разбор то не закрывался, то открывался сам.
+    // Поэтому клик по заголовку обрабатываем синхронно и родное переключение гасим.
+    const sum = d.querySelector('summary');
+    if (sum) sum.onclick = ev=>{
+      ev.preventDefault();
+      const next = !d.open;
+      d.open = next;
+      if (next){
+        if (openRisks.size > 24) openRisks.clear();
+        openRisks.add(key);
+      } else openRisks.delete(key);
+      const twin = src.querySelector(`details[data-risk="${d.dataset.risk}"]`);
+      if (twin) twin.open = next;                 // панель повторяет карточку
+      document.body.classList.toggle('risk-open', openRisks.size > 0);
+    };
+    // состояние могли поменять и не кликом (клавиатура, тесты, код): ловим toggle,
+    // но игнорируем снятые с документа копии — они присылают его при перерисовке
+    d.ontoggle = ()=>{
+      if (!d.isConnected) return;
+      if (d.open){
+        if (openRisks.size > 24) openRisks.clear();
+        openRisks.add(key);
+      } else openRisks.delete(key);
+      const twin = src.querySelector(`details[data-risk="${d.dataset.risk}"]`);
+      if (twin) twin.open = d.open;
+      document.body.classList.toggle('risk-open', openRisks.size > 0);
+    };
+  });
+  const openBefore = [...box.querySelectorAll('details:not([data-risk])')].map((d,i)=>d.open?i:-1).filter(i=>i>=0);
+  [...box.querySelectorAll('details:not([data-risk])')].forEach((d,i)=>{ if (openBefore.includes(i)) d.open = true; });
+}
+function closePanelZoom(){
+  zoomPanel = null;
+  if ($('panelZoom')) $('panelZoom').classList.remove('on');
+}
+document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick = e=>{
+  e.stopPropagation();
+  if (b.dataset.zoom === 'log') logSeen();
+  panelZoom(b.dataset.zoom);
+});
+if ($('zoomClose')) $('zoomClose').onclick = closePanelZoom;
+if ($('panelZoom')) $('panelZoom').onclick = e=>{ if (e.target.id === 'panelZoom') closePanelZoom(); };
 
 /* ---------------- дашборд: финансы ---------------- */
 function renderFinance(){
@@ -1034,79 +1421,190 @@ function renderNet(){
   });
 }
 
-/* ---------------- дашборд: риски ---------------- */
+/* ---------------- дашборд: риски ----------------
+   Каждый риск — не только «что случилось», но и разбор: почему это произошло,
+   чем грозит и что с этим делать. Разбор свёрнут в <details>, поэтому список
+   остаётся компактным, а новичок может раскрыть причину и лечение.          */
 function renderAlerts(){
   const w = world, C = CROPS[w.crop], out = [];
+  const risk = (sev, text, why, threat, action) => out.push([sev, text, why, threat, action]);
+
   // отказы
   const broken = [];
   for (const k in w.equip) if (!w.equip[k].ok && equipInstalled(w,k)) broken.push(EQUIP_DEFS[k].name);
-  if (!w.power) out.push(['bad','Нет электричества: отопление и форточки не работают']);
-  if (broken.length) out.push(['bad','Отказ: '+broken.join(', ')+'. Магазин → Сервис → Ремонт']);
+  if (!w.power) risk('bad', 'Нет электричества: отопление и форточки не работают',
+    'Пропало питание сети или выбит вводной автомат — приборы обесточены, даже если исправны.',
+    'Температура и влажность уходят из коридора за часы: ночью растения мёрзнут, днём в закрытой теплице копится влага.',
+    'Включите питание, а если отключения регулярные — купите ИБП: он держит котёл и контроллер до получаса.');
+  if (broken.length) risk('bad', 'Отказ: '+broken.join(', ')+'. Магазин → Сервис → Ремонт',
+    'Диагностика зафиксировала неисправность установленного узла — сам он не восстановится.',
+    'Сломанный узел не выполняет свою функцию: без нагрева холодно, без форточки душно, без лампы темно.',
+    'Откройте «Магазин → Сервис», почините узел и дождитесь статуса «работает». Если прибор новый (до 180 дн) — сработает гарантия.');
   // гарантия: возврат денег за прибор, сломавшийся на 180–364-й день
   if (w.warranty && w.warranty.length){
     for (const r of w.warranty){
       const left = Math.max(0, r.due - w.day);
-      out.push(['ok', `Гарантия: ${r.name} — ${money(r.eur)} вернут через ${left} дн (${fmtDate(w.doy + left)})`]);
+      risk('ok', `Гарантия: ${r.name} — ${money(r.eur)} вернут через ${left} дн (${fmtDate(w.doy + left)})`,
+        `Прибор сломался на ${r.age||'—'}-й день — это попало в гарантийный срок производителя.`,
+        'Деньги придут сами, но пока прибор не работает, климат держится на остальном оборудовании.',
+        'Ремонт можно не откладывать: возврат и ремонт — разные строки, одно другому не мешает.');
     }
   }
   // климат по датчикам
-  if (w.meas.temp > C.heatTol) out.push(['warn', `Перегрев ${nf(w.meas.temp,1)} °C — аборт завязей, откройте форточки или затенение`]);
-  if (w.meas.temp < C.coldTol) out.push(['warn', `Холод ${nf(w.meas.temp,1)} °C — рост останавливается`]);
-  if (w.meas.rh > C.rhMax) out.push(['warn', `Влажность ${nf(w.meas.rh,0)}% — риск серой гнили, нужна вентиляция`]);
-  if (w.disease > 0.25) out.push(['bad', `Серая гниль ${(w.disease*100)|0}% — обработка в магазине`]);
-  if (w.pest.active) out.push(['bad', `Паутинный клещ: уровень ${(w.pest.level*100)|0}% — обработка`]);
+  if (w.meas.temp > C.heatTol) risk('warn', `Перегрев ${nf(w.meas.temp,1)} °C — откройте форточки или затенение`,
+    `Измеренная температура выше порога жаростойкости культуры (${nf(C.heatTol,1)} °C).`,
+    'Пыльца стерилизуется, завязи осыпаются, а фотосинтез падает: теряется будущий урожай, а не текущий лист.',
+    'Откройте вентиляцию, поставьте затеняющую сетку, проверьте уставку «Вентиляция ≥». Следите за датчиком после правки.');
+  if (w.meas.temp < C.coldTol) risk('warn', `Холод ${nf(w.meas.temp,1)} °C — рост замедляется`,
+    `Измеренная температура ниже холодового порога культуры (${nf(C.coldTol,1)} °C).`,
+    'При холоде корни хуже пьют, фосфор не усваивается, рост почти останавливается без видимых симптомов.',
+    'Проверьте отопление и уставку «Отопление ≥», закройте термоэкран на ночь, а на балконе — плёнку на рамы.');
+  if (w.meas.rh > C.rhMax) risk('warn', `Влажность ${nf(w.meas.rh,0)}% — повышен риск серой гнили`,
+    `Относительная влажность выше комфортного ориентира культуры (${C.rhMax} %).`,
+    'На листьях дольше держится конденсат — это главные ворота для серой гнили и плесени.',
+    'Дайте проветривание, поднимите температуру к вечеру и не поливайте всухую: перелив и духота складываются.');
+  if (w.disease > 0.25) risk('bad', `Серая гниль ${(w.disease*100)|0}% — обработка в магазине`,
+    'Болезнь набрала уровень: сумме способствовали высокая влажность, застой воздуха и повреждённые листья.',
+    'Поражённые ткани перестают работать, а споры расходятся по теплице с каплями и сквозняком.',
+    'Снизьте влажность, уберите больные листья обрезкой и примените фунгицид из магазина — до следующей волны.');
+  if (w.pest.active) risk('bad', `Паутинный клещ: уровень ${(w.pest.level*100)|0}% — обработка`,
+    'Клещ любит сухой тёплый воздух: без обработки он размножается по кроне от нижних листьев вверх.',
+    'Клещ высасывает клетки листа — ассимиляция падает на десятки процентов, плоды мельчают.',
+    'Обработайте от клеща и держите влажность воздуха выше 65 %: сухость — его главный союзник.');
   // коммунальные счета: неоплаченный счёт — это пени, а с четвёртого квартала суд
   {
     const debt = utilDebt(w);
     if (debt > 0.01){
       const od = utilOverdueDays(w), q = Math.floor(od/90);
       const tail = q >= 4 ? ' — суд уже был, издержки в счёте' : (q >= 3 ? ' — следующий квартал и суд' : '');
-      out.push([q >= 2 ? 'bad' : 'warn',
-        `Счёт за свет и тепло ${moneyS(debt)} не оплачен${od>0?`, просрочен ${od} дн`:''}: пени ${moneyS(utilPenaltyRate(w))} в сутки${tail}`]);
+      risk(q >= 2 ? 'bad' : 'warn',
+        `Счёт за свет и тепло ${moneyS(debt)} не оплачен${od>0?`, просрочен ${od} дн`:''}: пени ${moneyS(utilPenaltyRate(w))} в сутки${tail}`,
+        'Счета выставляются раз в квартал: свет и тепло копятся, пока вы их не оплатили.',
+        q >= 3 ? 'На четвёртом квартале просрочки — суд и судебные издержки, на восьмом — распродажа хозяйства.'
+               : 'Пени растут каждый день, а долг вычитается из итоговой прибыли сезона.',
+        'Оплатите счёт кнопкой в «Экономике», как только на балансе появились деньги: это дешевле пеней.');
     }
   }
   // долг
   if (w.money < -0.01){
     const rate = (typeof CFG!=='undefined' && CFG.debtRate) ? CFG.debtRate : 0.02;
-    out.push(['bad', `Долг ${moneyS(-w.money)}: проценты ${moneyS(-w.money*rate)} в сутки. Покупки заблокированы — продайте урожай или уберите расходы`]);
+    risk('bad', `Долг ${moneyS(-w.money)}: проценты ${moneyS(-w.money*rate)} в сутки. Покупки заблокированы`,
+      'Баланс ушёл ниже нуля: постоянные расходы идут даже без урожая, и на остаток начисляются проценты.',
+      'Долг растёт сам по себе, магазин закрыт — не купить ни удобрений, ни лечения.',
+      'Продайте урожай со склада, выключите лишнюю досветку и проверьте строки расходов в «Экономике».');
   }
   // свет: будильник напоминает, но не переключает
   if (hasLight(w) && w.ctrl.alarmOn){
     const from = w.ctrl.alarmFrom, to = w.ctrl.alarmTo, h = w.hour;
     const inside = from < to ? (h >= from && h < to) : (h >= from || h < to);
-    if (inside && !w.ctrl.lampEnabled) out.push(['warn', `Будильник досветки: время с ${fmtHour(from)} до ${fmtHour(to)} — включите лампу кнопкой «Досветка» под сценой`]);
-    if (!inside && w.ctrl.lampEnabled) out.push(['warn', `Будильник досветки: окно закончилось — выключите лампу, она ест электричество впустую`]);
+    if (inside && !w.ctrl.lampEnabled) risk('warn', `Будильник досветки: время с ${fmtHour(from)} до ${fmtHour(to)} — включите лампу кнопкой «Досветка» под сценой`,
+      'Будильник только напоминает: лампой управляет игрок, автоматика её не включает.',
+      'Недобранные моли света уходят в недобор урожая — на коротком дне это видно через неделю.',
+      'Нажмите «Досветка» под сценой или включите таймер света в «Параметрах».');
+    if (!inside && w.ctrl.lampEnabled) risk('warn', `Будильник досветки: окно закончилось — выключите лампу, она ест электричество впустую`,
+      'Окно будильника закрылось, а лампа осталась включённой вручную.',
+      'Ночью растение не фотосинтезирует: киловатты уходят в счёт за свет, а урожай не растёт.',
+      'Нажмите «Досветка», чтобы погасить лампу, — или доверьте это таймеру в «Параметрах».');
   } else if (hasLight(w) && w.ctrl.lampEnabled && (w.hour < 4 || w.hour > 22)) {
-    out.push(['warn', 'Досветка горит ночью: растение не фотосинтезирует, а счётчик крутится — выключите лампу']);
+    risk('warn', 'Досветка горит ночью: растение не фотосинтезирует, а счётчик крутится — выключите лампу',
+      'Лампа включена вручную и осталась гореть после вечернего окна.',
+      'Расход электричества без прироста: свет за сутки (DLI) уже набран, а счёт капает.',
+      'Выключите лампу кнопкой под сценой; расписание света в «Параметрах» делает это само.');
   }
   // запасы
-  if (w.stock.fertKg < 5) out.push(['warn','Удобрения заканчиваются — рост замедлится']);
-  if (w.has.co2 && w.stock.co2Kg < 5 && w.ctrl.co2Set > 450) out.push(['warn','CO₂ заканчивается — заданный уровень не держится']);
-  if (w.stock.waterM3 < 3) out.push(['bad','Нет воды в баке — полить нечем, купите воду в магазине']);
+  if (w.stock.fertKg < 5) risk('warn', 'Удобрения заканчиваются — рост замедлится',
+    'Запас удобрений ниже рабочего остатка: следующее приготовление раствора будет почти на воде.',
+    'Растение голодает по азоту и калию: лист бледнеет, плод не наливается.',
+    'Купите удобрения в магазине (или включите автозакупку) — это дешевле потерянного урожая.');
+  if (w.has.co2 && w.stock.co2Kg < 5 && w.ctrl.co2Set > 450) risk('warn', 'CO₂ заканчивается — заданный уровень не держится',
+    'Баллон пустеет, а цель по CO₂ осталась высокой.',
+    'Фотосинтез упирается в газ: при хорошем свете это недобор до 15 % ассимиляции.',
+    'Докупите CO₂ или временно опустите цель до 500 ppm — деньги за пустой баллон не тратятся.');
+  if (w.stock.waterM3 < 3) risk('bad', 'В баке почти нет воды — поливать нечем',
+    'Запас воды ниже рабочего резерва системы полива.',
+    'Без полива влажность субстрата падает, устьица закрываются, и рост останавливается целиком.',
+    'Пополните бак в магазине (или бочка дождевой воды) и проверьте, что влага вернулась к 45–60 %.');
   // влага субстрата: датчик показывает проценты, поливает игрок руками
   {
     const st = soilState(w), m = Math.round(w.moist||0);
-    if (st.key === 'wilt') out.push(['bad', `Субстрат ${m}%: куст вянет — полейте срочно (кнопка «Полить» или клик по горшку)`]);
-    else if (st.key === 'dry') out.push(['warn', `Субстрат ${m}%: сухо, устьица закрываются — полейте (кнопка «Полить» или клик по горшку)`]);
-    else if (st.key === 'wet') out.push(['warn', `Субстрат ${m}%: перелив, корни без воздуха — откройте проветривание, полив подождите`]);
+    if (st.key === 'wilt') risk('bad', `Субстрат ${m}%: куст вянет — полейте срочно (кнопка «Полить» или клик по горшку)`,
+      'Влаги меньше, чем растение тратит на транспирацию: корни не успевают подать воду к листьям.',
+      'Устьица закрываются, фотосинтез падает почти до нуля, а завязи могут осыпаться.',
+      'Полейте одной-двумя дозами (одна доза — около 15 %) и держите 45–60 %.');
+    else if (st.key === 'dry') risk('warn', `Субстрат ${m}%: сухо, устьица закрываются — полейте (кнопка «Полить» или клик по горшку)`,
+      'Испарение обгоняет полив: жарко, сухо или субстрат рыхлый.',
+      'Растение экономит воду и закрывает устьица — свет есть, а сахар не производится.',
+      'Полейте вручную или включите таймер полива по датчику в «Параметрах».');
+    else if (st.key === 'wet') risk('warn', `Субстрат ${m}%: перелив, корни без воздуха — откройте проветривание, полив подождите`,
+      'В порах субстрата вода вытеснила воздух: корням нечем дышать.',
+      'Корни задыхаются и подгнивают, а при духоте это прямой путь к серой гнили.',
+      'Прекратите полив, проветрите теплицу и поднимите температуру — субстрат должен просохнуть до 55 %.');
   }
   // контракты
   for (const ct of w.contracts){
-    if (!ct.done && ct.deadline - w.day <= 5) out.push(['warn', `Контракт «${ct.label}»: осталось ${ct.deadline-w.day} дн., недопоставка ${num(ct.leftKg)} кг`]);
+    if (!ct.done && ct.deadline - w.day <= 5) risk('warn', `Контракт «${ct.label}»: осталось ${ct.deadline-w.day} дн., недопоставка ${num(ct.leftKg)} кг`,
+      'Срок поставки подходит, а на складе не хватает продукции под контракт.',
+      'Срыв контракта — штраф и потеря бонуса, деньги уходят из прибыли сезона.',
+      'Соберите урожай и отправьте поставку со склада; если объёма нет — оцените штраф заранее.');
   }
   // висит спелый урожай
   const ripeKg = w.plants.reduce((a,p)=>a+p.fruits.filter(f=>f.ripe&&!f.harvested).reduce((x,f)=>x+(w.crop==='lettuce'?0:CROPS[w.crop].fruitFresh),0),0)*w.plantScale;
-  if (ripeKg > 30 && !w.upg.worker) out.push(['warn', `Спелых плодов ~${num(ripeKg)} кг — соберите урожай (кнопка снизу или клик по плоду)`]);
+  if (ripeKg > 30 && !w.upg.worker) risk('warn', `Спелых плодов ~${num(ripeKg)} кг — соберите урожай (кнопка снизу или клик по плоду)`,
+    'Кисти созрели (кисть краснеет целиком), но остались на кусте.',
+    'Переспевший плод теряет качество и растрескивается, а место на кисти занято — новые не завяжутся.',
+    'Соберите урожай кнопкой под сценой или кликом по плоду: на складе он ждёт продажи.');
   // погода (если есть метеосервис)
   if (w.has.weatherSrv){
-    for (const ev of w.events) if (ev.inFuture && ev.label) out.push(['warn', `${ev.label} через ${Math.max(1,Math.round(ev.inDays))} дн.`]);
+    for (const ev of w.events) if (ev.inFuture && ev.label) risk('warn', `${ev.label} через ${Math.max(1,Math.round(ev.inDays))} дн.`,
+      'Метеосервис видит фронт в прогнозе: событие уже считается моделью, но ещё не ударило.',
+      'Похолодание, ливень или град бьют по климату и кровле — ущерб зависит от подготовки.',
+      'Заранее закройте форточки и термоэкран, проверьте отопление и страховку.');
   }
-  if (!out.length) out.push(['ok','Критических рисков нет']);
+  if (!out.length) risk('ok', 'Критических рисков нет',
+    'Датчики в коридоре, оборудование работает, запасы есть.',
+    'Пока всё ровно — но датчики дрейфуют, а кисти созревают: смотрите панель «Почему так».',
+    'Проверьте прогноз на неделю и не забывайте калибровать датчики.');
   // сначала плохие, потом предупреждения: будильник не должен теряться за мелочью
+  // rank через ?? , а не || : у «bad» ранг 0, и `0 || 9` отправлял его в конец списка
   const rank = {bad:0, warn:1, ok:2};
-  out.sort((a,b)=>(rank[(a[0])]||9)-(rank[(b[0])]||9));
-  $('alerts').innerHTML = out.slice(0,8).map(([k,t])=>`<div class="alert ${k}">${t}</div>`).join('');
+  const rk = x => (rank[x] !== undefined ? rank[x] : 9);
+  out.sort((a,b)=>rk(a[0])-rk(b[0]));
+  $('alerts').innerHTML = out.slice(0,8).map(([k,t,why,threat,action])=>{
+    const rows = [why ? '<div><b>Почему:</b> '+why+'</div>' : '',
+                  threat ? '<div><b>Чем грозит:</b> '+threat+'</div>' : '',
+                  action ? '<div><b>Что сделать:</b> '+action+'</div>' : ''].filter(Boolean).join('');
+    if (!rows) return `<div class="alert ${k}">${t}</div>`;
+    // панель перерисовывается по ходу игры — раскрытый разбор запоминаем,
+    // иначе он схлопывался через полсекунды после клика
+    const key = riskKey(k, t);
+    return `<div class="alert ${k}">${t}`
+      + `<details data-risk="${encodeURIComponent(key)}"${openRisks.has(key)?' open':''}>`
+      + `<summary>разбор</summary><div class="why">${rows}</div></details></div>`;
+  }).join('');
+  // устаревшие раскрытия не держим: риск ушёл — его разбор больше не нужен,
+  // иначе класс risk-open навсегда отнимает место у «Экономики»
+  (()=>{ const alive = new Set([...document.querySelectorAll('#alerts details[data-risk]')]
+            .map(d=>decodeURIComponent(d.dataset.risk || '')));
+          [...openRisks].forEach(k=>{ if (!alive.has(k)) openRisks.delete(k); }); })();
+  document.querySelectorAll('#alerts details').forEach(d=>{
+    d.ontoggle = ()=>{
+      const key = decodeURIComponent(d.dataset.risk || '');
+      if (d.open){
+        if (openRisks.size > 24) openRisks.clear();
+        openRisks.add(key);
+        const a = d.closest('.alert');
+        if (a) a.scrollIntoView({block:'nearest'});
+      } else openRisks.delete(key);
+      // раскрытый разбор забирает у «Экономики» место: читать в три строки нельзя
+      document.body.classList.toggle('risk-open', openRisks.size > 0);
+    };
+  });
+  document.body.classList.toggle('risk-open', openRisks.size > 0);
 }
+/* какие разборы игрок раскрыл: ключ — тип риска плюс его текст без цифр,
+   чтобы «субстрат 18%» и «субстрат 17%» считались одним и тем же риском */
+const openRisks = new Set();
+function riskKey(sev, text){ return sev+'|'+String(text).replace(/[\d.,]+/g,'#'); }
 
 /* ---------------- дашборд: цели сезона ---------------- */
 function renderGoals(){
@@ -1133,7 +1631,14 @@ function renderDiagnosis(){
   const body = d.items.length
     ? d.items.map(it=>{
         const cls = it.sev==='bad'?'bad':it.sev==='warn'?'warn':'ok';
-        return `<div class="alert ${cls}" style="margin-bottom:4px">${it.text}</div>`;
+        // разбор под раскрытием: снаружи видно, что случилось, внутри — почему и что делать
+        const parts = [it.why ? `<div class="hint"><b>Причина:</b> ${esc(it.why)}</div>` : '',
+                       it.risk ? `<div class="hint"><b>Последствие:</b> ${esc(it.risk)}</div>` : '',
+                       it.action ? `<div class="hint"><b>Действие:</b> ${esc(it.action)}</div>` : ''].filter(Boolean).join('');
+        return `<div class="alert ${cls}" style="margin-bottom:4px">${esc(it.text)}
+          ${parts ? `<details style="margin-top:4px"><summary style="cursor:pointer">Почему так и что делать</summary>
+            <div style="margin-top:5px;display:grid;gap:4px">${parts}</div></details>` : ''}
+        </div>`;
       }).join('')
     : `<div class="alert ok">Растение у своего предела: свет, питание и климат в норме</div>`;
   $('diagnosis').innerHTML = head + body +
@@ -1275,41 +1780,181 @@ function renderMail(){
       <div class="bar"><i style="width:${pct}%;background:repeating-linear-gradient(115deg,#ffc21a 0 6px,#e0a100 6px 12px)"></i></div>
       <b>${money(sales)}/${money(ch.goal)}</b></div>`;
   }
+  /* репутация видна там же, где глава: она меняется решениями в письмах и сразу
+     двигает цену реализации, поэтому игрок должен её замечать */
+  const rep = Math.round((world.rep || 0) * 10) / 10;
+  html += `<div class="kv" style="margin-top:5px"><span>Репутация</span><b style="color:${rep>0?'var(--acc)':(rep<0?'var(--bad)':'var(--dim)')}">${rep>0?'+':''}${rep}</b></div>
+    <div class="hint" style="margin:2px 0 6px">цена продажи ${rep===0?'без надбавки':((rep>0?'+':'')+(Math.min(6,Math.abs(rep)*0.15)).toFixed(1)+' %')}</div>`;
   if (world.mail.length){
-    html += world.mail.map(m=>`<button class="btn" data-mail="${m.id}" style="display:block;width:100%;text-align:left;margin-bottom:4px;white-space:normal;line-height:1.3;font-size:10px">
-      ${m.read?'':'<b style="color:var(--acc2)">● </b>'}${m.subj.length>46?m.subj.slice(0,44)+'…':m.subj}</button>`).join('');
+    html += world.mail.map(m=>{
+      const subj = String(m.subj === undefined ? '' : m.subj);
+      return `<button class="btn" data-mail="${esc(m.id)}" style="display:block;width:100%;text-align:left;margin-bottom:4px;white-space:normal;line-height:1.3;font-size:10px">
+      ${m.read?'':'<b style="color:var(--acc2)">● </b>'}${esc(subj.length>46?subj.slice(0,44)+'…':subj)}</button>`;
+    }).join('');
   } else {
-    html += `<div class="hint">Писем нет.</div>`;
+    html += `<div class="hint">Новых писем нет.</div>`;
   }
-  if (setHTML('mail', html))
+  const arch = mailArchive();
+  if (arch.length)
+    html += `<button class="btn" data-mail-arch="1" style="display:block;width:100%;text-align:left;font-size:10px">
+      Архив писем · ${arch.length}</button>`;
+  if (setHTML('mail', html)){
     document.querySelectorAll('[data-mail]').forEach(b=>press(b, ()=>openMail(b.dataset.mail)));
+    const ab = document.querySelector('[data-mail-arch]');
+    if (ab) press(ab, ()=>openMailArchive());
+  }
+}
+/* Архив кампании: уже решённые письма. Перечитать можно, ответить заново — нет:
+   иначе история превращается в кнопку «переиграть». */
+function mailArchive(){
+  const a = (world && world.camp && world.camp.archive) || [];
+  return a.filter(x=>x && MAILBOX.some(m=>m.id===x.id));
+}
+function mailArchiveHTML(){
+  const arch = mailArchive();
+  if (!arch.length) return `<div class="hint">Решённых писем пока нет: они появятся здесь, как только вы ответите на первое.</div>`;
+  return arch.slice().reverse().map(x=>{
+    const m = MAILBOX.find(y=>y.id===x.id);
+    return `<button class="btn" data-mail-preview="${esc(x.id)}" style="display:block;width:100%;text-align:left;margin-bottom:5px;white-space:normal;line-height:1.3">
+      <div style="font-size:10px">${esc(String(m.subj||''))}</div>
+      <div class="hint" style="color:#3a2d12">Д${x.day|0} · выбрано: ${esc(String(x.result||''))}</div></button>`;
+  }).join('');
+}
+function openMailArchive(){
+  const box = $('mailBox'); if (!box) return;
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <h1 style="margin:0">Архив писем</h1>
+      <button class="btn" id="mailArchClose">Закрыть</button></div>
+    <p class="hint" style="margin:6px 0 12px">Письма, на которые вы уже ответили. Перечитать можно в любой момент, ход кампании от этого не меняется.</p>
+    ${mailArchiveHTML()}
+    <div class="hint" style="margin-top:10px">Всего решений: ${mailArchive().length}</div>`;
+  $('mailModal').classList.add('on');
+  const c = $('mailArchClose'); if (c) c.onclick = ()=> $('mailModal').classList.remove('on');
+  document.querySelectorAll('[data-mail-preview]').forEach(b=>press(b, ()=>openMailPreview(b.dataset.mailPreview)));
+}
+/* Перечитать письмо: текст и выбранный ответ, без кнопок выбора */
+function openMailPreview(id){
+  const m = MAILBOX.find(x=>x.id===id);
+  const a = mailArchive().find(x=>x.id===id);
+  const box = $('mailBox'); if (!m || !box) return;
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <h1 style="margin:0">${esc(String(m.subj||''))}</h1>
+      <button class="btn" id="mailArchBack">К архиву</button></div>
+    <p>${esc(String(m.body||''))}</p>
+    <div class="alert ok" style="margin-top:10px">Ваш ответ${a?` (Д${a.day|0})`:''}: <b>${esc(String((a&&a.result)||'—'))}</b></div>
+    <div class="hint" style="margin-top:6px">Ответить заново нельзя: это архив. Следующие письма зависят от того, что уже выбрано.</div>`;
+  $('mailModal').classList.add('on');
+  const b2 = $('mailArchBack'); if (b2) b2.onclick = ()=> openMailArchive();
 }
 function openMail(id){
   const m = world.mail.find(x=>x.id===id);
   if (!m) return;
   m.read = true;
-  $('mailBox').innerHTML = `<h1>${m.subj}</h1><p>${m.body}</p>
+  tutorMark('mail');            // шаг кампании «откройте первое письмо» закрыт
+  $('mailBox').innerHTML = `<h1>${esc(m.subj)}</h1><p>${esc(m.body)}</p>
     <div style="display:flex;flex-direction:column;gap:6px;margin-top:12px">
       ${m.opts.map((o,i)=>`<button class="btn good" data-answer="${i}" style="text-align:left">
         ${o.label}${o.desc?`<div class="hint" style="color:#3a2d12">${o.desc}</div>`:''}</button>`).join('')}
     </div>`;
   $('mailModal').classList.add('on');
   document.querySelectorAll('[data-answer]').forEach(b=>press(b, ()=>{
-    answerMail(world, id, +b.dataset.answer);
+    const beforeMoney = world.money, beforeRep = world.rep || 0;
+    const ok = answerMail(world, id, +b.dataset.answer);
     $('mailModal').classList.remove('on');
-    renderAll(); toast('Ответ отправлен');
+    renderAll();
+    if (!ok){ toast('Письмо уже отвечено'); return; }
+    // решение видно сразу: сколько стоило и что стало с репутацией
+    const dM = Math.round(world.money - beforeMoney);
+    const dR = Math.round(((world.rep || 0) - beforeRep) * 10) / 10;
+    const parts = [];
+    if (dM) parts.push((dM < 0 ? '−' : '+') + money(Math.abs(dM)));
+    if (dR) parts.push('репутация ' + (dR > 0 ? '+' : '') + (Math.round(dR * 10) / 10));
+    toast(parts.length ? 'Решено · ' + parts.join(' · ') : 'Решено');
   }));
 }
 
-function renderLog(){
-  $('log').innerHTML = world.log.slice(0,16).map(l=>`<div class="${l.k||''}">${l.t} · ${l.m}</div>`).join('');
+/* ---------------- журнал событий ----------------
+   Фильтр живёт в переменной, а не в DOM: содержимое панели и большой карточки
+   перерисовывается из ядра каждые полсекунды, поэтому состояние в разметке
+   не выживает. Клик по чипу ловит один делегированный обработчик на документе —
+   он видит и чипы в панели, и чипы в развёрнутой карточке.                  */
+const LOG_FILTERS = [
+  {k:'all',   t:'Все'},
+  {k:'bad',   t:'Проблемы'},
+  {k:'cli',   t:'Климат'},
+  {k:'money', t:'Деньги'},
+  {k:'crop',  t:'Урожай'},
+  {k:'camp',  t:'Кампания'},
+  {k:'task',  t:'Дела'}
+];
+let logFilter = 'all';
+/* Экранирование для всего, что пришло из сейва (файл может быть чужим).
+   Угловые скобки в данных ядра уже вырезаны при загрузке, но кавычки —
+   нет: строка вида `1" onclick="…` внутри атрибута создаёт новый атрибут,
+   поэтому экранируем и их. logEsc оставлен отдельным именем: им пользуется журнал. */
+function logEsc(t){
+  return String(t === undefined || t === null ? '' : t)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
+const esc = logEsc;
+function logCatOf(l){ return l.cat || 'task'; }
+function logRows(limit, compact){
+  const all = (world && world.log) || [];
+  const rows = all.filter(l=>{
+    if (logFilter === 'all') return true;
+    if (logFilter === 'bad') return l.k === 'bad' || l.k === 'warn';
+    return logCatOf(l) === logFilter;
+  });
+  if (!rows.length){
+    const all = (world && world.log) || [];
+    if (!all.length) return `<div class="logEmpty">Журнал пока пуст — события появятся, когда что-то случится</div>`;
+    return `<div class="logEmpty">По фильтру «${(LOG_FILTERS.find(f=>f.k===logFilter)||{}).t}» записей нет: переключите на «Все»</div>`;
+  }
+  return rows.slice(0, limit).map(l=>{
+    const hh = (l.h === undefined ? '' : ' · ' + String(l.h).padStart(2,'0') + ':00');
+    const when = `${l.t||('Д'+l.d)}${hh}`;
+    // в панели — одна строка с многоточием (это «глянуть»), в карточке — текст целиком
+    if (compact) return `<div class="logRow mini ${l.k||''}"><span class="lgT">${logEsc(when)}</span> ` +
+                        `<span class="lgM">${logEsc(l.m)}</span></div>`;
+    return `<div class="logRow ${l.k||''}"><span class="lgT">${logEsc(when)}</span>` +
+           `<span class="lgC">${logEsc(LOG_CATS[logCatOf(l)] || logCatOf(l))}</span>` +
+           `<span class="lgM">${logEsc(l.m)}</span></div>`;
+  }).join('');
+}
+function logBarHTML(){
+  return `<div class="logBar">` + LOG_FILTERS.map(f=>
+    `<button data-logf="${f.k}" class="${logFilter===f.k?'on':''}">${f.t}</button>`).join('') + `</div>`;
+}
+function renderLog(){
+  const box = $('log'); if (!box) return;
+  box.innerHTML = logBarHTML() + logRows(6, true);
+  syncLogBadge();
+}
+function syncLogBadge(){
+  const b = $('logBadge');
+  if (!b) return;
+  const n = (world && world.logUnread) || 0;
+  if (n > 0){ b.textContent = n > 99 ? '99+' : String(n); b.hidden = false; }
+  else { b.textContent = ''; b.hidden = true; }
+}
+function logSeen(){
+  if (world && world.logUnread){ world.logUnread = 0; syncLogBadge(); }
+}
+document.addEventListener('click', e=>{
+  const b = e.target && e.target.closest && e.target.closest('[data-logf]');
+  if (!b) return;
+  logFilter = b.dataset.logf;
+  renderLog();
+  paintPanelZoom();
+});
 
 /* ---------------- магазин ---------------- */
 const OWNED = {
   thermo:w=>w.has.alarm, sticky:w=>w.has.sticky, circFan:w=>w.has.circFan,
   handDose:w=>w.has.handDose, ledStrip:w=>w.has.ledStrip, humid:w=>w.has.humid,
   ups:w=>w.has.ups, film:w=>w.has.film, climatePC:w=>w.has.climatePC,
+  autoTimer:w=>!!w.has.autoTimer,
   led:w=>w.has.led, ledBoost:w=>w.upg.ledBoost, screen:w=>w.has.screen, shade:w=>w.has.shade,
   dosing:w=>w.has.dosing, secondSensor:w=>w.has.secondSensor, worker:w=>w.upg.worker,
   reliability:w=>w.upg.reliability, service:w=>w.has.service, insurance:w=>w.has.insurance,
@@ -1328,9 +1973,14 @@ function shopTopLine(){
 function renderShop(){
   if (!world) return;
   const groups = SHOP();
+  // цены магазина двигает сложность: показываем множитель там же, где профиль,
+  // чтобы игрок не удивлялся, почему та же лента стоит на лёгкой дешевле
+  const sf = shopPriceFactor(world);
+  const sfNote = Math.abs(sf - 1) < 0.001 ? ''
+    : ` · <b style="color:var(--acc)">магазин ×${nf(sf,2)}</b> (${DIFFICULTY[world.diffId].name.toLowerCase()} сложность)`;
   let html = `<div class="hint" id="shopBalance" style="margin-bottom:12px;color:var(--txt)">${shopTopLine()}
     · профиль ${PROFILES[world.profile].name} (цена реализации ×${nf(PROFILES[world.profile].priceF,1)} к базовой,
-    апгрейды ×${nf(PROFILES[world.profile].upgF,2)})</div>`;
+    апгрейды ×${nf(PROFILES[world.profile].upgF,2)})${sfNote}</div>`;
   for (const g of groups){
     html += `<div class="sect"><h3>${g.group}</h3><div class="grid">`;
     for (const it of g.items){
@@ -1345,7 +1995,7 @@ function renderShop(){
       }
       const owned = OWNED[it.id] ? OWNED[it.id](world) : false;
       const reqOk = !it.req || it.req(world);
-      let price = it.price ? it.price(world) : upgradeCost(world, it.base, it.noScale);
+      let price = shopItemCost(world, it);
       if (it.id==='repair'){
         let t = 0; for (const k in world.equip) if (!world.equip[k].ok) t += EQUIP_DEFS[k].repair;
         price = t;
@@ -1390,6 +2040,138 @@ function renderShop(){
 }
 
 /* ---------------- параметры ---------------- */
+/* ---------------- «Параметры» по вкладкам ----------------
+   Карточек много, и раньше это была одна длинная простыня. Теперь при рендере
+   карточки раскладываются по группам, сверху — переключатель. Выбранная вкладка
+   запоминается в браузере, чтобы игра открывалась там же, где её закрыли.        */
+const SETTINGS_TABS = [
+  {id:'climate', icon:'☀', title:'Климат',      cards:['Климат','Свет и экраны','Таймеры и автоматизация']},
+  {id:'feed',    icon:'◍', title:'Питание',     cards:['Питание по стадии (fertigation)','Система выращивания']},
+  {id:'season',  icon:'▦', title:'Сезон',       cards:['Место и дата','Сезон','Свет за сутки (DLI)','Погода за окном']},
+  {id:'view',    icon:'◈', title:'Звук и вид',  cards:['Звук','Камера','Валюта']},
+  {id:'learn',   icon:'◎', title:'Обучение',    cards:['Обучение','Клавиши']},
+  {id:'ref',     icon:'✳', title:'Справка',     cards:['Словарь терминов','Модель (справка)','Приложение']}
+];
+let settingsTabId = 'climate';
+try { const t = localStorage.getItem('vgSetTab'); if (t) settingsTabId = t; } catch(e){}
+function settingsTab(id){
+  if (id){
+    settingsTabId = id;
+    try { localStorage.setItem('vgSetTab', id); } catch(e){}
+    paintSettingsTabs();
+  }
+  return settingsTabId;
+}
+function paintSettingsTabs(){
+  const panels = $('settingsPanels');
+  if (panels){
+    const has = [...panels.querySelectorAll('[data-settings-section]')].map(x=>x.dataset.settingsSection);
+    if (!has.includes(settingsTabId)) settingsTabId = has[0] || 'climate';
+    panels.querySelectorAll('[data-settings-section]').forEach(sec=>{
+      sec.hidden = sec.dataset.settingsSection !== settingsTabId;
+    });
+  }
+  document.querySelectorAll('[data-settings-tab]').forEach(b=>{
+    b.classList.toggle('on', b.dataset.settingsTab === settingsTabId);
+  });
+}
+function buildSettingsTabs(){
+  const body = $('settingsBody');
+  if (!body) return;
+  const grid = body.querySelector('.setgrid');
+  if (!grid || grid.dataset.split === '1') { paintSettingsTabs(); return; }
+  const cards = [...grid.children];
+  const nav = document.createElement('div');
+  nav.className = 'settings-nav'; nav.id = 'settingsNav';
+  const panels = document.createElement('div');
+  panels.className = 'settings-panels'; panels.id = 'settingsPanels';
+  // «прочее» на случай, если появится карточка, которой ещё нет в списке групп
+  const groups = SETTINGS_TABS.map(t=>({...t, sec:null}));
+  const more = {id:'more', icon:'⋯', title:'Прочее', sec:null};
+  const pick = (title)=>{
+    let g = groups.find(t=>t.cards.includes(title));
+    if (!g) g = more;
+    return g;
+  };
+  for (const card of cards){
+    const h = card.querySelector('.h b');
+    const title = h ? h.textContent.trim() : '';
+    const g = pick(title);
+    if (!g.sec){
+      g.sec = document.createElement('section');
+      g.sec.className = 'setgrid settings-section';
+      g.sec.dataset.settingsSection = g.id;
+      panels.appendChild(g.sec);
+    }
+    g.sec.appendChild(card);
+  }
+  for (const g of [...groups, more]){
+    if (!g.sec) continue;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'settings-tab'; b.dataset.settingsTab = g.id;
+    b.innerHTML = `<span aria-hidden="true">${g.icon}</span> ${g.title}`;
+    b.onclick = ()=>{ tutorMark('settingsTab'); settingsTab(g.id); };
+    nav.appendChild(b);
+  }
+  grid.replaceWith(nav, panels);
+  panels.dataset.split = '1';
+  paintSettingsTabs();
+}
+
+/* ---------------- Авторские рецепты: разбор строки и хранение ----------------
+   Рецепт можно прислать строкой «Имя | EC 2.2-2.6 | pH 5.6-5.9 | заметка» или
+   JSON. Хранится и в сезоне (world.recipes — едет в сохранении), и в
+   localStorage, чтобы новый сезон начинался с уже собранной коллекции.        */
+function recipeRange(lo, hi){
+  let a = +String(lo).replace(',', '.'), b = (hi == null || hi === '') ? null : +String(hi).replace(',', '.');
+  if (!isFinite(a)) return null;
+  if (b == null || !isFinite(b)){ b = a + 0.1; a = a - 0.1; }
+  if (b < a){ const t = a; a = b; b = t; }
+  return [Math.round(a*10)/10, Math.round(b*10)/10];
+}
+function recipeParse(text){
+  const raw = String(text||'').trim();
+  if (!raw) return {err:'вставьте строку рецепта'};
+  const num = x => String(x).replace(',', '.');
+  if (raw[0] === '{'){
+    let o; try { o = JSON.parse(raw); } catch(e){ return {err:'JSON не читается'}; }
+    const ec = recipeRange.apply(null, Array.isArray(o.ec) ? o.ec : [o.ec, o.ecHi]);
+    const ph = recipeRange.apply(null, Array.isArray(o.ph) ? o.ph : [o.ph, o.phHi]);
+    if (!ec || !ph) return {err:'в JSON нужны поля ec и ph'};
+    return {name:String(o.name||'Мой рецепт').slice(0,26), ec, ph, note:String(o.note||'').slice(0,90)};
+  }
+  const mEc = raw.match(/EC\s*([\d.,]+)\s*(?:[-–—]\s*([\d.,]+))?/i);
+  const mPh = raw.match(/pH\s*([\d.,]+)\s*(?:[-–—]\s*([\d.,]+))?/i);
+  if (!mEc || !mPh) return {err:'нужны EC и pH, например: EC 2.2-2.6 | pH 5.6-5.9'};
+  const ec = recipeRange(mEc[1], mEc[2]), ph = recipeRange(mPh[1], mPh[2]);
+  if (!ec || !ph) return {err:'цифры не читаются'};
+  if (ec[1] < 0.8 || ec[0] > 4.2) return {err:'EC вне 0,8–4,2 мСм/см'};
+  if (ph[1] < 4.8 || ph[0] > 6.9) return {err:'pH вне 4,8–6,9'};
+  const parts = raw.split('|').map(x=>x.trim()).filter(Boolean);
+  const rest = parts.filter(x=>!/^\s*(EC|pH)\b/i.test(x));
+  const name = rest.length ? rest[0].slice(0,26) : 'Мой рецепт';
+  const note = rest.length > 1 ? rest.slice(1).join(' · ').slice(0,90) : '';
+  return {name, ec, ph, note};
+}
+function recipeLine(name, ec, ph, note){
+  const one = v => String(v).replace('.', ',');
+  return `${name||'Мой рецепт'} | EC ${one(nf(ec[0],1))}-${one(nf(ec[1],1))} | pH ${one(nf(ph[0],1))}-${one(nf(ph[1],1))}`
+    + (note ? ' | '+note : '');
+}
+function loadUserRecipes(){
+  try { const a = JSON.parse(localStorage.getItem('vgRecipes')||'[]'); return Array.isArray(a) ? a : []; }
+  catch(e){ return []; }
+}
+function saveUserRecipes(){
+  try { localStorage.setItem('vgRecipes', JSON.stringify((world && world.recipes) || [])); } catch(e){}
+}
+/* новый сезон начинается с коллекции, собранной в прошлых */
+function syncUserRecipes(){
+  if (!world) return;
+  if (!Array.isArray(world.recipes)) world.recipes = [];
+  if (!world.recipes.length) world.recipes = loadUserRecipes();
+}
+
 function renderSettings(){
   if (!world) return;
   const c = world.ctrl, C = CROPS[world.crop], P = PROFILES[world.profile];
@@ -1410,7 +2192,7 @@ function renderSettings(){
     </div>
     <div class="card">
       <div class="h"><b>Место и дата</b></div>
-      <div class="d" style="color:var(--txt)">${(world.site&&world.site.name)||'Екатеринбург'} · ${(ORIENTS[(world.site&&world.site.orient)||'S']||ORIENTS.S).name}</div>
+      <div class="d" style="color:var(--txt)">${esc((world.site&&world.site.name)||'Екатеринбург')} · ${(ORIENTS[(world.site&&world.site.orient)||'S']||ORIENTS.S).name}</div>
       <div class="hint">старт ${fmtDate(world.startDoy||world.doy)} · день ${world.day} из ${world.seasonDays||CFG.seasonDays}</div>
       ${(()=>{ const N = siteNormals(world.site||{region:'uralsib'});
         const now = Math.round(normAt(N.temp, world.doy));
@@ -1440,9 +2222,9 @@ function renderSettings(){
         <div class="hint">Звук синтезируется в браузере: файлов нет, работает офлайн. Клавиша <b>Z</b> глушит и возвращает.</div></label>
         <button class="btn ${SFX.on?'good':''}" id="btnSndSet">${SFX.on?'вкл':'выкл'}</button></div>
       <input type="range" id="sndVol" min="0" max="100" step="5" value="${Math.round(SFX.vol*100)}">
-      <div class="row"><label>Фон теплицы: вентилятор и капель
-        <div class="hint">Тихий слой под событиями: гул форточек и обдува, редкие капли по влажности субстрата.</div></label>
-        <button class="btn ${SFX.amb?'good':''}" id="btnAmbSet">${SFX.amb?'вкл':'выкл'}</button></div>
+      <div class="row"><label>Фоновая сцена
+        <div class="hint">${(SOUND_PRESETS.find(x=>x.id===SFX.preset)||SOUND_PRESETS[0]).note}. Сцена играет сама, события звучат поверх неё.</div></label></div>
+      <select id="sndPreset">${SOUND_PRESETS.map(x=>`<option value="${x.id}"${SFX.preset===x.id?' selected':''}>${x.label}</option>`).join('')}</select>
       <div class="hint">${SFX.state().running ? 'браузер разрешил звук' : 'звук включится после первого клика — так требуют браузеры'}</div>
     </div>
     <div class="card">
@@ -1495,7 +2277,8 @@ function renderSettings(){
     </div>
     <div class="card">
       <div class="h"><b>Питание по стадии (fertigation)</b></div>
-      ${(()=>{ const R = stageRecipe(world);
+      ${(()=>{ const R = stageRecipe(world), P = R.preset ||
+            {id:'std', name:'Стандартный', why:''};
         const inEC = c.ecSet >= R.ec[0] && c.ecSet <= R.ec[1];
         const mid = nf((R.ec[0]+R.ec[1])/2,1), phMid = nf((R.ph[0]+R.ph[1])/2,1);
         return `<div class="kv"><span>стадия</span><b>${R.name}</b></div>
@@ -1504,15 +2287,35 @@ function renderSettings(){
             <div class="hint">EC ${nf(R.ec[0],1)}–${nf(R.ec[1],1)} · pH ${nf(R.ph[0],1)}–${nf(R.ph[1],1)}${
               inEC ? ' · <span style="color:var(--acc)">EC в коридоре</span>'
                    : ' · <span style="color:var(--warn)">EC вне коридора фазы</span>'}</div></label>
-          <button class="btn ${inEC?'':'good'}" id="btnRecipeApply">поставить ${mid} / ${phMid}</button></div>`; })()}
+          <button class="btn ${inEC?'':'good'}" id="btnRecipeApply" title="Поставить середину коридора выбранного рецепта">поставить ${mid} / ${phMid}</button></div>`;
+      })()}
       ${slider('ec','EC, мСм/см',1.0,3.6,0.1,c.ecSet,v=>nf(v,1))}
       ${slider('ph','pH',5.0,6.8,0.1,c.phSet,v=>nf(v,1))}
       <div class="row"><label>Рецепт</label>
         <select id="recipeSel">
-          <option value="std" ${c.recipe==='std'?'selected':''}>Стандартный</option>
-          <option value="fruit" ${c.recipe==='fruit'?'selected':''}>Плодоношение (+K, +Ca)</option>
-          <option value="veg" ${c.recipe==='veg'?'selected':''}>Вегетативный (+N)</option>
+          <optgroup label="Встроенные">
+            ${RECIPE_PRESETS.map(r=>`<option value="${r.id}" ${c.recipe===r.id?'selected':''}>${r.name}</option>`).join('')}
+          </optgroup>
+          ${(world.recipes||[]).length ? `<optgroup label="Мои рецепты">${
+            (world.recipes||[]).map(r=>`<option value="${esc(r.id)}" ${c.recipe===r.id?'selected':''}>${esc(r.name)} · EC ${nf(r.ec[0],1)}–${nf(r.ec[1],1)}</option>`).join('')
+          }</optgroup>` : ''}
         </select></div>
+      <div class="hint" id="recipeWhy" style="margin-top:-4px">${esc((stageRecipe(world).preset||{}).why||'')}</div>
+      <details class="recipe-own" id="recOwn">
+        <summary>Свои рецепты: загрузить и поделиться</summary>
+        <div class="hint" style="margin:5px 0">Строка <code>Имя | EC 2.2-2.6 | pH 5.6-5.9 | заметка</code> или JSON
+        <code>{"name":"…","ec":[2.2,2.6],"ph":[5.6,5.9]}</code>. Свой рецепт задаёт коридор EC/pH напрямую
+        и сохраняется в сезоне.</div>
+        <textarea id="recInput" rows="2" placeholder="Мой томат | EC 2.2-2.6 | pH 5.6-5.9 | больше калия"
+          style="width:100%;font:inherit;font-size:11px;background:rgba(122,216,160,.08);color:var(--txt);
+          border:1px solid var(--line);border-radius:7px;padding:5px 7px;resize:vertical"></textarea>
+        <div class="row" style="margin-top:5px;flex-wrap:wrap;gap:6px">
+          <button class="btn good" id="recAdd">сохранить</button>
+          <button class="btn" id="recCopy" title="Строка с текущими EC/pH — можно отправить другу">скопировать мой</button>
+          <button class="btn" id="recDel">удалить выбранный</button>
+        </div>
+        <div class="hint" id="recMsg"></div>
+      </details>
       <div class="hint">Низкий EC — дефицит питания, высокий — засоление. Без кальция плоды поражает вершинная гниль.
       ${world.has.dosing?'Автодозирование установлено ✓':'Без автодозирования дозы плавают (−7% усвоения)'}</div>
     </div>
@@ -1667,8 +2470,13 @@ function renderSettings(){
   bind('ph','phSet', v=>nf(v,1));
   const bs = $('btnSndSet');
   if (bs) bs.onclick = ()=>{ toggleSound(); };
-  const ba = $('btnAmbSet');
-  if (ba) ba.onclick = ()=>{ SFX.setAmb(!SFX.amb); renderSettings(); toast(SFX.amb ? 'Фон теплицы включён' : 'Фон теплицы выключен'); };
+  const ps = $('sndPreset');
+  if (ps) ps.onchange = ()=>{
+    SFX.arm();                      // выбор сцены — тоже действие игрока
+    SFX.setPreset(ps.value);
+    renderSettings();
+    toast('Фон: ' + SFX.presetLabel());
+  };
   const vs = $('sndVol');
   if (vs) vs.oninput = ()=>{ SFX.arm(); SFX.setVol(vs.value/100); const d = vs.parentNode.querySelector('.d'); if (d) d.textContent = SFX.on ? 'включён · громкость '+Math.round(SFX.vol*100)+'%' : 'выключен'; };
 
@@ -1690,14 +2498,53 @@ function renderSettings(){
   });
   $('btnScreenSet').onclick = ()=>{ if (!world.has.screen) return toast('Сначала купите термоэкран'); world.ctrl.screenOn = !world.ctrl.screenOn; renderSettings(); };
   $('btnShadeSet').onclick = ()=>{ if (!world.has.shade) return toast('Сначала купите сетку'); world.ctrl.shadeOn = !world.ctrl.shadeOn; renderSettings(); };
-  $('recipeSel').onchange = e => { world.ctrl.recipe = e.target.value; };
-  // рецепт под стадию: одна кнопка ставит EC и pH в середину коридора фазы
+  $('recipeSel').onchange = e => {
+    world.ctrl.recipe = e.target.value;
+    renderSettings(); renderAll(); saveNow(false);
+  };
+  // рецепт под стадию: одна кнопка ставит EC и pH в середину коридора фазы.
+  // Пресет при этом не сбрасывается — он и есть выбранный рецепт.
   if ($('btnRecipeApply')) $('btnRecipeApply').onclick = ()=>{
     const R = stageRecipe(world);
     world.ctrl.ecSet = Math.round((R.ec[0]+R.ec[1])/2*10)/10;
     world.ctrl.phSet = Math.round((R.ph[0]+R.ph[1])/2*10)/10;
-    world.ctrl.recipe = R.stage.key==='fruit' ? 'fruit' : 'std';
-    toast(`Рецепт «${R.name}»: EC ${world.ctrl.ecSet} · pH ${world.ctrl.phSet}`);
+    toast(`«${(R.preset&&R.preset.name)||'Рецепт'}» на фазе «${R.name}»: EC ${world.ctrl.ecSet} · pH ${world.ctrl.phSet}`);
+    renderSettings(); renderAll(); saveNow(true);
+  };
+  /* свои рецепты: вставить строку/JSON, скопировать текущий, удалить */
+  const recSay = (t, bad)=>{
+    const m = $('recMsg');
+    if (m){ m.textContent = t; m.style.color = bad ? 'var(--bad)' : 'var(--acc)'; }
+    else toast(t);
+  };
+  if ($('recAdd')) $('recAdd').onclick = ()=>{
+    const r = recipeParse(($('recInput')||{}).value);
+    if (r.err){ recSay(r.err, true); return; }
+    world.recipes = world.recipes || [];
+    const id = 'u' + Date.now().toString(36).slice(-5);
+    world.recipes.push({id, name:r.name, ec:r.ec, ph:r.ph, note:r.note});
+    world.ctrl.recipe = id;
+    saveUserRecipes();
+    toast(`Рецепт «${r.name}» сохранён: EC ${nf(r.ec[0],1)}–${nf(r.ec[1],1)} · pH ${nf(r.ph[0],1)}–${nf(r.ph[1],1)}`);
+    renderSettings(); renderAll(); saveNow(true);
+  };
+  if ($('recCopy')) $('recCopy').onclick = ()=>{
+    const P = recipePreset(world);
+    const line = recipeLine(P.name, [world.ctrl.ecSet-0.1, world.ctrl.ecSet+0.1],
+                           [world.ctrl.phSet-0.1, world.ctrl.phSet+0.1], 'собран в игре');
+    const inp = $('recInput');
+    if (inp) inp.value = line;
+    const done = ()=>recSay('Строка скопирована — можно переслать');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(line).then(done, ()=>recSay('Скопируйте строку вручную из поля', true));
+    else recSay('Скопируйте строку вручную из поля');
+  };
+  if ($('recDel')) $('recDel').onclick = ()=>{
+    const id = world.ctrl.recipe;
+    if (!(world.recipes||[]).some(x=>x.id===id)){ recSay('Выбран встроенный рецепт — его не удалить', true); return; }
+    world.recipes = world.recipes.filter(x=>x.id !== id);
+    world.ctrl.recipe = 'std';
+    saveUserRecipes();
+    toast('Свой рецепт удалён, вернулись к стандартному');
     renderSettings(); renderAll(); saveNow(true);
   };
   if ($('btnWeatherRefresh')) $('btnWeatherRefresh').onclick = ()=>{
@@ -1742,6 +2589,7 @@ function renderSettings(){
   if ($('btnManual2')) $('btnManual2').onclick = ()=>$('manual').classList.add('on');
   if ($('btnObAgain')) $('btnObAgain').onclick = ()=>showOnboarding(0);
   if ($('btnTutorAgain')) $('btnTutorAgain').onclick = ()=>showTutorAgain();
+  buildSettingsTabs();
   moneyLabels();
   $('btnRestart').onclick = ()=>{ renderResumeBox(); $('start').classList.add('on'); setPage('greenhouse'); };
   $('btnSaveNow').onclick = ()=>{ saveNow(false); renderSettings(); };
@@ -1751,8 +2599,17 @@ function renderSettings(){
   $('saveInput').onchange = (e)=>{
     const f = e.target.files && e.target.files[0];
     if (!f) return;
+    // чужой файл может быть любого размера: сначала смотрим на размер и тип,
+    // и только потом читаем (иначе 300 МБ JSON вешают вкладку ещё до разбора)
+    if (f.size > SAVE_MAX_BYTES){
+      toast('Файл '+Math.round(f.size/1048576)+' МБ — это не сохранение игры (лимит '+
+            Math.round(SAVE_MAX_BYTES/1048576)+' МБ)');
+      e.target.value = '';
+      return;
+    }
     const r = new FileReader();
-    r.onload = ()=>loadFromText(String(r.result));
+    r.onerror = ()=>toast('Файл не читается');
+    r.onload = ()=>{ loadFromText(String(r.result)); e.target.value = ''; };
     r.readAsText(f);
   };
 }
@@ -1810,28 +2667,135 @@ function renderPred(){
     <div class="hint" style="margin-top:6px">Оценка: копия вашего мира с текущими настройками, независимой погодой и ежедневным сбором. Это оценка, а не гарантия.</div>`;
 }
 
-/* ---------------- обучение: 5 шагов на первые дни ---------------- */
+/* ---------------- обучение ----------------
+   Порядок намеренно «от интерфейса к делу»: сначала сцена и камера, потом
+   режимы игры и страницы, потом «Параметры», потом первые покупки — и только
+   в конце урожай. Шаг закрывается действием, а не календарём; если вещь уже
+   куплена, шаг о покупке проходит сам и повторять её не просит.            */
 let tutorStep = 0, tutorDone = false;
-const tutorFlags = { cam:false, pred:false };
+/* отметка «действие сделано» + сразу пересчёт шага: на магазине и в
+   «Параметрах» игровой цикл не крутится, и без этого подсказка висела бы */
+function tutorMark(k){
+  tutorFlags[k] = true;
+  if (typeof tutorTick === 'function') tutorTick();
+}
+const tutorFlags = { cam:false, camBtn:false, shop:false, settings:false, settingsTab:false,
+                     speed:false, pred:false, mail:false };
 function resetTutorFlags(){ for (const k in tutorFlags) tutorFlags[k] = false; }
 
+/* Шаги кампании. Механик, которых нет в обычном сезоне, пять: письма тёти Розы,
+   выбор с ценой, репутация и надбавка к цене, цель главы и платный переезд,
+   филиалы «Сети» и длина сезона 210 дней.
+   Блок разделён на две части по смыслу и по времени. Ранний встаёт сразу после
+   шагов интерфейса: на балконе первый урожай появляется к 24-му дню, а первое
+   письмо с платным выбором приходит на 8-й — если ждать конца общего тура,
+   игрок тратит половину капитала до того, как ему объяснили репутацию.
+   Поздний остаётся в хвосте: переезд, «Сеть» и длина сезона — про будущее.  */
+function answeredLetters(){
+  if (!world || !world.camp) return 0;
+  return (world.camp.seen || []).filter(id => MAILBOX.some(m => m.id === id)).length;
+}
+const TUTOR_CAMP_EARLY = [
+  { text:'Это кампания: тётя Роза пишет письма — они лежат в панели «Почта» справа. Откройте первое письмо.',
+    target:()=>$('mailPanel') || document.querySelector('[data-p="mail"]'),
+    done:()=>tutorFlags.mail },
+  { text:'У каждого ответа есть цена: письмо может стоить денег и менять репутацию. Выберите любой вариант — плашка покажет, сколько это стоило.',
+    target:()=>document.querySelector('[data-p="mail"]'),
+    done:()=>answeredLetters() > 0 },
+  { text:'Репутация двигает цену продажи: каждые 10 пунктов — 1,5 %, но не больше ±6 %. Видна в почте, а решения — в журнале с чипом «Кампания».',
+    target:()=>document.querySelector('[data-p="mail"]'), read:true }
+];
+const TUTOR_CAMP_LATE = [
+  { text:'Цель главы — продать на 350 € (панель «Цели сезона»). Достигнете — наставник предложит переезд, и каждая следующая глава больше предыдущей.',
+    target:()=>document.querySelector('[data-p="goals"]'), read:true },
+  { text:'Переезд платный: комната 380 €, теплица 1000 €. Деньги копятся из продаж — не держите урожай на складе, цена за сутки падает.',
+    target:()=>document.querySelector('[data-p="stock"]'), read:true },
+  { text:'Последняя глава — «Сеть»: филиалы работают сами и приносят деньги, когда вы уже не стоите у грядки. Это финал кампании.',
+    target:()=>document.querySelector('[data-p="goals"]'), read:true },
+  { text:'Сезон кампании длиннее обычного — 210 дней вместо 90. Счета за свет и тепло идут всё это время, поэтому свет и обогрев на ночь лучше выключать.',
+    target:()=>document.querySelector('[data-p="finance"]'), read:true }
+];
+const TUTOR_CAMP_AT = 7;                    // после шагов интерфейса, перед покупками
+const TUTOR_CAMP = TUTOR_CAMP_EARLY.concat(TUTOR_CAMP_LATE);
+/* список шагов зависит от режима: в кампании после шагов интерфейса идут её
+   механики. Ранний блок появляется, когда в ящике есть письмо: шаг «откройте
+   письмо» не должен висеть в пустой почте.                                */
+let tutorListCache = null, tutorListFor = null, tutorAnchor = null;
+function campMailReady(){
+  return !!(world && world.camp && (((world.mail || []).length) || answeredLetters() > 0));
+}
+function tutorSteps(){
+  const camp = !!(world && world.camp);
+  const key = camp + '|' + (camp ? campMailReady() : false);
+  if (tutorListFor !== key || !tutorListCache){
+    tutorListFor = key;
+    if (!camp) tutorListCache = TUTOR.slice();
+    else if (campMailReady())
+      tutorListCache = TUTOR.slice(0, TUTOR_CAMP_AT)
+        .concat(TUTOR_CAMP_EARLY, TUTOR.slice(TUTOR_CAMP_AT), TUTOR_CAMP_LATE);
+    else tutorListCache = TUTOR.concat(TUTOR_CAMP_LATE);
+    // список пересобрался посреди тура (появилось письмо) — держимся за тот же шаг,
+    // иначе игрок увидел бы шаг, который уже прошёл
+    if (tutorAnchor){
+      const i = tutorListCache.indexOf(tutorAnchor);
+      if (i >= 0) tutorStep = i;
+    }
+  }
+  tutorAnchor = tutorListCache[tutorStep] || null;
+  return tutorListCache;
+}
+
 const TUTOR = [
-  { text:'Покрутите сцену: зажмите мышь и ведите по ней. Клавиши 1–5 — пять камер: сверху, фронт, грядка, растение, свободная.',
+  { text:'Это сцена: ваша грядка и кусты. Зажмите мышь (или ведите пальцем) и покрутите — камера облетит теплицу.',
+    target:()=>$('sceneFrame'),          // рамка по краю сцены, а не сам canvas
     done:()=>tutorFlags.cam },
-  { text:'Соберите спелый урожай: кнопка «Собрать урожай» внизу или клик по красному плоду на кусте.',
-    done:()=>world.harvested >= 1 },
-  { text:'Урожай лёг на склад — деньги за него ещё не пришли. В панели «Склад» нажмите «Продать всё»: цена дня меняется, а лёжкость ограничена.',
-    done:()=>(world.soldKg||0) > 0.5 },
-  { text:'Откройте «Параметры» и поднимите целевой CO₂ до 800 ppm — при хорошем свете это даёт до +15% фотосинтеза.',
-    done:()=>world.ctrl.co2Set >= 800 },
+  { text:'Внизу — виды камеры: сверху, фронт, грядка, «Растение», свободно. Нажмите «Растение» дважды — камера перейдёт на следующий куст. Клавиши 1–5 делают то же самое.',
+    target:()=>$('camBar'),
+    done:()=>tutorFlags.camBtn },
+  { text:'Сверху — режимы игры: «Теплица», «Магазин», «Параметры». Рядом с датой — темп времени и пауза. Откройте «Магазин».',
+    target:()=>document.querySelector('.tabs button[data-tab="shop"]'),
+    done:()=>tutorFlags.shop },
+  { text:'В магазине оборудование и расходники. Пока ничего не берите: сначала разберёмся с настройками. Откройте «Параметры».',
+    target:()=>document.querySelector('.tabs button[data-tab="settings"]'),
+    done:()=>tutorFlags.settings },
+  { text:'В «Параметрах» шесть вкладок: Климат · Питание · Сезон · Звук и вид · Обучение · Справка. Откройте «Питание» — там EC и pH раствора.',
+    target:()=>document.querySelector('[data-settings-tab="feed"]'),
+    done:()=>tutorFlags.settingsTab },
+  { text:'Вернитесь на вкладку «Климат» и поднимите целевой CO₂ до 800 ppm — при хорошем свете это даёт до +15 % фотосинтеза.',
+    target:()=>settingsTabId==='climate'
+        ? (document.querySelector('[data-settings-section="climate"]') || $('settingsBody'))
+        : document.querySelector('[data-settings-tab="climate"]'),
+    // клапана CO₂ на балконе нет — шаг не должен висеть навсегда
+    done:()=>!world.has.co2 || world.ctrl.co2Set >= 800 },
+  { text:'Время идёт на 4×. Кнопки 1× … 480× и «⏸» — рядом с датой: на 1× сутки тянутся час, на 64× проходят за полминуты. Поставьте любую скорость или паузу.',
+    target:()=>document.querySelector('.speeds'),
+    done:()=>tutorFlags.speed },
+  { text:'Первая покупка — термометр-гигрометр за 28 €: он держит основной датчик под контролем и первым покажет дрейф. Уже стоит? Шаг закроется сам.',
+    target:()=>shopCard('thermo'),
+    done:()=>!!world.has.alarm },
+  { text:'Вторая — клейкие ловушки за 45 €: паутинный клещ приходит после 12-го дня, ловушки режут риск на четверть. LED-лента за 220 € не обязательна: сперва посмотрите DLI на вкладке «Сезон» и решите, хватает ли света.',
+    target:()=>shopCard('sticky'),
+    done:()=>!!world.has.sticky },
   { text:'Влага в горшке падает от испарения. Когда датчик покажет меньше 40 %, нажмите «Полить» под сценой или щёлкните по горшку: одна доза — 15 %. Держите 45–60 %.',
+    target:()=>page==='greenhouse' ? $('btnWaterQuick') : tabBtn('greenhouse'),
     done:()=>(world.wateredTotalL||0) > 0 },
-  { text:'В «Магазине» есть дешёвый старт: термометр-гигрометр ${money(28)}, клейкие ловушки ${money(45)}, бочка воды ${money(90)} — купите одну вещь.',
-    done:()=>world.has.alarm||world.has.sticky||world.has.circFan||world.has.handDose||
-            world.has.humid||world.has.ups||world.has.film||world.has.climatePC||world.has.ledStrip },
-  { text:'Нажмите «Прогноз» сверху и постройте прогноз на 7 дней — так проверяют решение до трат.',
+  { text:'Спелый урожай снимают кнопкой «Собрать урожай» или кликом по красному плоду. Кисть зреет целиком — ждать по одному плоду не нужно.',
+    target:()=>page==='greenhouse' ? $('btnHarvest') : tabBtn('greenhouse'),
+    done:()=>world.harvested >= 1 },
+  { text:'Урожай лёг на склад — денег за него ещё нет. В панели «Склад» нажмите «Продать всё»: цена дня меняется, а лёжкость ограничена.',
+    target:()=>page==='greenhouse' ? ($('btnSellAll') || document.querySelector('[data-p="stock"]')) : tabBtn('greenhouse'),
+    done:()=>(world.soldKg||0) > 0.5 },
+  { text:'«Прогноз» сверху строит оценку на 7 дней — так проверяют решение до трат.',
+    target:()=>$('btnPred'),
     done:()=>tutorFlags.pred }
 ];
+/* кнопка страницы или карточка товара: подсветка всегда на видимом элементе */
+function tabBtn(p){ return document.querySelector('.tabs button[data-tab="'+p+'"]'); }
+function shopCard(id){
+  if (page !== 'shop') return tabBtn('shop');
+  const b = document.querySelector('[data-buy="'+id+'"]');
+  return b ? b.closest('.card') : tabBtn('shop');
+}
 
 /* свернуть подсказку: она больше не висит над сценой, если игрок уже прочитал */
 let tutorFoldT = 0, tutorFoldStep = -1;
@@ -1840,38 +2804,107 @@ function tutorFold(min){
   box.classList.toggle('min', !!min);
   const b = $('tutorFold'); if (b) b.textContent = min ? 'развернуть' : 'свернуть';
 }
+/* какой элемент интерфейса нужен на текущем шаге: его и подсвечиваем */
+/* Шаг обучения может указывать на свёрнутую панель (после раунда 19 игрок
+   вправе свернуть «Склад»): рамка тогда падала бы на заголовок в 46 px.
+   На время шага разворачиваем панель напрямую, когда шаг сменился — возвращаем
+   как было по настройкам игрока.                                        */
+let tutorPanelStep = -1;
+const tutorUnfolded = new Set();
+const tutorScrollDone = new Set();
+/* Цель шага может стоять ниже видимой части колонки (кнопка «Продать всё»
+   в «Складе»): рамка тогда висит за краем экрана. Прокручиваем к ней один раз
+   на шаг, чтобы не мешать игроку листать самому.                        */
+function tutorScrollTarget(target){
+  if (!target || !target.getBoundingClientRect) return false;
+  const r = target.getBoundingClientRect();
+  if (!r.height) return false;
+  if (r.top >= 8 && r.bottom <= (window.innerHeight || 0) - 8) return false;
+  try { target.scrollIntoView({block:'nearest', inline:'nearest'}); return true; } catch(e){ return false; }
+}
+function tutorFoldTargets(){
+  if (tutorPanelStep !== tutorStep){          // новый шаг: вернуть прошлое состояние
+    tutorPanelStep = tutorStep;
+    if (tutorUnfolded.size){ tutorUnfolded.clear(); applyPanelPrefs(); }
+  }
+  const target = tutorTarget();
+  const panel = target && target.closest ? target.closest('.panel[data-p]') : null;
+  if (!panel || !panel.classList.contains('isFolded')) return false;
+  panel.classList.remove('isFolded');
+  const b = panel.querySelector('.pbtn.fold');
+  if (b){ b.setAttribute('aria-expanded','true'); b.innerHTML = PB_ICON.open; b.title = 'Свернуть панель'; }
+  tutorUnfolded.add(panel.dataset.p);
+  if (typeof syncPanelButtons === 'function') syncPanelButtons();
+  return true;
+}
+function clearTutorTarget(){
+  document.querySelectorAll('.tutor-target').forEach(el=>el.classList.remove('tutor-target'));
+}
+function tutorTarget(){
+  const st = tutorSteps()[tutorStep];
+  if (!st || !st.target) return null;
+  try { return st.target(); } catch(e){ return null; }
+}
 function renderTutor(){
   const box = $('tutor');
   if (!box) return;
-  if (tutorDone || !world || page !== 'greenhouse' || tutorStep >= TUTOR.length){ box.classList.remove('on'); return; }
-  $('tutorStep').textContent = `Шаг ${tutorStep+1} из ${TUTOR.length}`;
+  syncTopH();                 // шапка могла перенестись на новую строку — берём свежие числа
+  clearTutorTarget();
+  const onScene = page === 'greenhouse';
+  box.classList.toggle('tutor-low', !onScene);      // на магазине и в параметрах — внизу
+  const list = tutorSteps();
+  if (tutorDone || !world || tutorStep >= list.length){ box.classList.remove('on'); return; }
+  $('tutorStep').textContent = `Шаг ${tutorStep+1} из ${list.length}`;
+  // информационный шаг ждёт не действия, а кнопки «понятно»
+  const readStep = !!list[tutorStep].read;
+  if ($('tutorNext')) $('tutorNext').hidden = !readStep;
+  box.classList.toggle('wait-read', readStep);
   // новый шаг — снова разворачиваем и через 9 секунд сворачиваем сами
   if (tutorFoldStep !== tutorStep){
     tutorFoldStep = tutorStep; tutorFold(false);
     clearTimeout(tutorFoldT);
     tutorFoldT = setTimeout(()=>{ if ($('tutor') && $('tutor').classList.contains('on')) tutorFold(true); }, 9000);
   }
-  $('tutorText').textContent = TUTOR[tutorStep].text;
-  $('tutorDots').innerHTML = TUTOR.map((_,i)=>
+  $('tutorText').textContent = list[tutorStep].text;
+  $('tutorDots').innerHTML = list.map((_,i)=>
     `<i class="${i<tutorStep?'done':i===tutorStep?'on':''}"></i>`).join('');
   box.classList.add('on');
+  // подсветка цели: рамка вокруг кнопки, карточки или вкладки, о которой шаг
+  tutorFoldTargets();               // свёрнутую цель шага развернём до подсветки
+  const target = tutorTarget();
+  if (target && !tutorScrollDone.has(tutorStep)){
+    if (tutorScrollTarget(target)) tutorScrollDone.add(tutorStep);
+  }
+  if (target){
+    target.classList.add('tutor-target');
+    const card = target.closest && target.closest('.card');
+    if (card && card !== target) card.classList.add('tutor-target');
+  }
 }
 function tutorTick(){
   if (!world || tutorDone) return;
-  // подсказки актуальны первые дни; дальше не мешаем
-  if (world.day > 5 && tutorStep < TUTOR.length){
-    tutorDone = true; $('tutor').classList.remove('on'); return;
-  }
-  while (tutorStep < TUTOR.length && TUTOR[tutorStep].done()) tutorStep++;
-  if (tutorStep >= TUTOR.length){
+  // Обучение идёт в темпе игрока: шаг меняется, только когда он сделан.
+  // Раньше подсказки закрывались на 6-й день, и на медленной скорости
+  // игрок дочитывал их уже после того, как они исчезли.
+  const list = tutorSteps();
+  while (tutorStep < list.length && !list[tutorStep].read && list[tutorStep].done()) tutorStep++;
+  if (tutorStep >= list.length){
     tutorDone = true;
+    clearTutorTarget();
     $('tutor').classList.remove('on');
     toast('Обучение пройдено — дальше только ваши решения');
     return;
   }
   renderTutor();
 }
-$('tutorSkip').onclick = ()=>{ tutorDone = true; $('tutor').classList.remove('on'); toast('Обучение пропущено'); };
+if ($('tutorNext')) $('tutorNext').onclick = ()=>{
+  const list = tutorSteps();
+  if (!list[tutorStep] || !list[tutorStep].read) return;
+  tutorStep++;
+  tutorTick();
+  renderTutor();
+};
+$('tutorSkip').onclick = ()=>{ tutorDone = true; clearTutorTarget(); $('tutor').classList.remove('on'); toast('Обучение пропущено'); };
 $('tutorFold').onclick = ()=>{
   const box = $('tutor');
   tutorFold(!box.classList.contains('min'));
@@ -1935,6 +2968,12 @@ canvas.addEventListener('contextmenu', e=>e.preventDefault());
 
 function syncCamBar(){
   document.querySelectorAll('#camBar [data-view]').forEach(b=>b.classList.toggle('on', b.dataset.view===cam.mode));
+  // «Растение» показывает, какое из кустов сейчас в кадре: повторное нажатие листает
+  const lab = $('camPlantLabel');
+  if (lab){
+    const n = (world && world.plants) ? world.plants.length : 0;
+    lab.textContent = (cam.mode==='plant' && n>1) ? `Растение ${Math.min(cam.plant+1,n)}/${n}` : 'Растение';
+  }
 }
 
 /* перевести текущий вид в свободный, сохранив ракурс (никаких скачков) */
@@ -1951,14 +2990,32 @@ function toFreeKeepingView(){
 
 function setCamMode(mode){
   tutorFlags.cam = true;
-  camTween = null;
-  if (mode === 'top' || mode === 'front'){ cam.mode = mode; syncCamBar(); return; }
-  const pr = camPreset(mode);
-  if (mode === 'free' && cam.mode === 'free') return;   // уже свободный — ничего не дёргаем
-  cam.mode = mode;
-  camTo({yaw:(cam.mode==='free'? pr.yaw : cam.yaw), pitch:pr.pitch, dist:pr.dist, zoom:pr.zoom,
-         tx:pr.target.x, ty:pr.target.y, tz:pr.target.z});
-  syncCamBar();
+  tutorFlags.camBtn = true;              // нажали кнопку вида — шаг «камеры» закрыт
+  const ortho = m => m === 'top' || m === 'front';
+  if (mode === cam.mode && ortho(mode)) return;        // уже этот вид — не мигаем зря
+  const apply = ()=>{
+    if (mode === 'plant' && world && world.plants && world.plants.length){
+      const n = world.plants.length;
+      if (cam.mode === 'plant' && n > 1){
+        // повторное нажатие «Растение» переключает на следующий куст по кругу
+        cam.plant = ((cam.plant|0) + 1) % n;
+        toast(`Растение ${cam.plant+1} из ${n}`);
+      } else {
+        cam.plant = Math.min(Math.max(cam.plant|0, 0), n-1);
+      }
+    }
+    camTween = null;
+    if (mode === 'top' || mode === 'front'){ cam.mode = mode; syncCamBar(); return; }
+    const pr = camPreset(mode);
+    if (mode === 'free' && cam.mode === 'free') return;   // уже свободный — ничего не дёргаем
+    cam.mode = mode;
+    camTo({yaw:(cam.mode==='free'? pr.yaw : cam.yaw), pitch:pr.pitch, dist:pr.dist, zoom:pr.zoom,
+           tx:pr.target.x, ty:pr.target.y, tz:pr.target.z});
+    syncCamBar();
+  };
+  // смена проекции — через мягкое затухание, смена перспективных видов — полётом камеры
+  if (ortho(mode) || ortho(cam.mode)) projTransition(apply);
+  else apply();
 }
 
 canvas.addEventListener('pointerdown', e=>{
@@ -2138,6 +3195,7 @@ window.addEventListener('keydown', e=>{
 
 function togglePause(){
   paused = !paused;
+  tutorMark('speed');
   $('btnPause').textContent = paused ? 'пауза' : '⏸';
   $('btnPause').classList.toggle('on', paused);
   $('btnPause').title = paused ? 'Реальное время включено: час за час. Нажмите, чтобы вернуться к ускорению'
@@ -2146,11 +3204,37 @@ function togglePause(){
 }
 $('btnPause').onclick = togglePause;
 document.querySelectorAll('.spd').forEach(b=>b.onclick=()=>{
+  tutorMark('speed');
   speed = parseFloat(b.dataset.s);
-  document.querySelectorAll('.spd').forEach(x=>x.classList.toggle('on', x===b));
+  if (world && world.camp && speed > CAMP_SPEED_MAX){ speed = CAMP_SPEED_MAX; }
+  speedSave(speed);                 // следующий сезон начнётся с этой же скорости
+  paintSpeed();
   if (paused) togglePause();
 });
+/* В кампании 480× спрятан: на такой скорости сюжет и причинно-следственные
+   связи проскакивают мимо игрока. Максимум кампании — 64×.                  */
+const CAMP_SPEED_MAX = 64;
+/* Единственное место, где рисуется состояние кнопок скорости. Раньше покраска
+   была в трёх местах, а после «Продолжить» не делалась вовсе: подсветка
+   показывала 64× (класс стоял в разметке), а игра шла на 4×, и в кампании
+   могла остаться активной 480×, которой там быть не должно.               */
+function paintSpeed(quiet){
+  if (typeof speed !== 'number') speed = speedStart();
+  const inCamp = !!(world && world.camp);
+  let clamped = false;
+  if (inCamp && speed > CAMP_SPEED_MAX){ speed = CAMP_SPEED_MAX; clamped = true; }
+  document.querySelectorAll('.spd').forEach(b=>{
+    const s = +b.dataset.s;
+    if (s === 480) b.hidden = inCamp;
+    if (s === 64) b.title = inCamp ? 'Максимальная скорость кампании — 64×' : 'Ускорение 64×';
+    b.classList.toggle('on', s === speed);
+  });
+  if (clamped && !quiet) toast('В кампании максимум 64× — чтобы не проскочить объяснения');
+  return speed;
+}
+function applySpeedLimit(){ return paintSpeed(); }
 $('btnPred').onclick = ()=>{ $('pred').classList.toggle('on'); };
+if ($('btnLog')) $('btnLog').onclick = ()=>{ logSeen(); panelZoom('log'); };
 $('predClose').onclick = ()=>$('pred').classList.remove('on');
 document.querySelectorAll('[data-pred]').forEach(b=>b.onclick=()=>startPred(+b.dataset.pred));
 $('btnSave').onclick = ()=>saveNow(false);
@@ -2182,7 +3266,7 @@ $('obDots').onclick = e=>{ const k=e.target.dataset && e.target.dataset.ob; if(k
 $('obGloss').onclick = ()=>{ $('help').classList.remove('on'); setPage('settings'); setTimeout(()=>{ const g=$('glossCard'); if(g) g.scrollIntoView({behavior:'smooth',block:'center'}); },60); };
 obPaint();
 $('manualClose').onclick = ()=>$('manual').classList.remove('on');
-$('startBtn').onclick = startGame;
+$('startBtn').onclick = requestStart;
 
 $('btnHarvest').onclick = ()=>doHarvest();
 $('btnPrune').onclick = ()=>{
@@ -2240,10 +3324,12 @@ function syncLightButtons(){
 /* ---------------- сборка панелей ---------------- */
 function renderAll(){
   if (!world) return;
+  applySpeedLimit();
   if (world.alarmPing){ toast(world.alarmPing.text); world.alarmPing = null; }
   renderTop(); renderGauges(); renderFinance(); renderAlerts();
   renderDiagnosis(); renderGoals(); renderMissions(); renderStock(); renderTanks(); renderContracts(); renderMail(); renderNet(); renderLog();
   syncLightButtons();
+  paintPanelZoom();                 // развёрнутая панель живёт вместе с игрой
   tutorTick();
 }
 
@@ -2380,7 +3466,11 @@ function frame(now){
       else if (page==='shop'){ const b=$('shopBalance'); if (b) b.innerHTML = shopTopLine(); }
       if (world.over && !endShown) showEnd();
     }
-    camStep(dtReal);
+    // Камере даём не больше 1/30 с за кадр: если кадр провалился (генерация
+    // мусора, перерисовка панелей), переход не должен телепортировать камеру.
+    const dtCam = Math.min(dtReal, 1/30);
+    projStep(dtCam);
+    camStep(dtCam);
     if (page==='greenhouse'){ ensureSize(); drawScene(); }
   }
   requestAnimationFrame(frame);
@@ -2407,10 +3497,10 @@ function startNextSeason(salvage){
   if (prev.realWeather && prev.realWeather.t) world.realWeather = prev.realWeather;
   if (world.camp && carry.camp && carry.camp.ch > 0) moveChapter(world, carry.camp.ch, true);
   document.querySelectorAll('.modal.on').forEach(m=>{ if (m.id !== 'start') m.classList.remove('on'); });
-  endShown = false; paused = false; speed = 64; acc = 0; lastT = performance.now(); fc = null;
+  endShown = false; paused = false; speed = speedStart(); acc = 0; lastT = performance.now(); fc = null;
   if (typeof FX !== 'undefined') FX.length = 0;
   seenBills = (world.util && world.util.bills) ? world.util.bills.length : 0;
-  document.querySelectorAll('.spd').forEach(b=>b.classList.toggle('on', b.dataset.s==='64'));
+  paintSpeed(true);
   $('btnPause').classList.remove('on'); $('btnPause').textContent = '⏸';
   setPage('greenhouse'); renderAll(); saveNow(true);
   toast(`Сезон ${world.seasons}: хозяйство перенесено · репутация ${world.rep} · баланс ${money(world.money)}`);
@@ -2497,10 +3587,263 @@ document.addEventListener('visibilitychange', ()=>{
   if (document.visibilityState === 'hidden' && world && !world.over) saveNow(true);
 });
 
+/* ---------------- главное меню ----------------
+   Режим выбирается до старт-формы: обучение, кампания или свободный сезон.
+   «Продолжить» появляется только когда есть сохранение.                     */
+function menuClose(){ const m = $('mainMenu'); if (m) m.classList.remove('on'); }
+/* закрыть меню и оказаться на старт-форме (режим «просто новый сезон») */
+function menuToStart(){
+  menuClose();
+  $('start').classList.add('on');
+  if (typeof buildStart === 'function') buildStart();
+}
+function menuShow(){
+  const m = $('mainMenu'); if (!m) return;
+  const meta = peekSaveMeta(), cont = $('menuContinue');
+  if (cont){
+    cont.hidden = !meta;
+    const sub = $('menuContinueSub');
+    if (sub) sub.textContent = meta
+      ? `День ${meta.day} · ${CROPS[meta.crop].name} · собрано ${num(meta.kg)} кг`
+      : 'Загрузить последнее сохранение';
+  }
+  const foot = $('menuFoot');
+  if (foot) foot.textContent = meta
+    ? 'сезон 90 дней · есть сохранение — можно продолжить или начать новый'
+    : 'сезон 90 дней · климат по открытым метеонормам 1991–2020';
+  $('start').classList.remove('on');
+  m.classList.add('on');
+}
+function syncMenuSettings(){
+  const b = $('menuCamInvert');
+  if (b) b.textContent = 'наклон: ' + (camInvertY ? 'инверсия' : 'обычный');
+  const sel = $('menuCurrency');
+  if (sel) sel.value = curId;
+  const s = $('menuSound');
+  if (s) s.textContent = 'звук: ' + (SFX.on ? 'вкл' : 'выкл');
+}
+function openNewGame(mode){
+  menuClose();
+  maybeShowIntro();          // знакомство — один раз, перед первой старт-формой
+  pending.campaign = mode === 'campaign';
+  if (mode === 'training'){ pending.profile = 'balcony'; pending.difficulty = 'easy'; }
+  else if (mode === 'campaign'){ pending.profile = 'balcony'; pending.difficulty = 'normal'; }
+  else { pending.profile = 'farm'; pending.difficulty = 'normal'; }
+  $('start').classList.add('on');
+  buildStart();
+  if (mode === 'training') toast('Обучение: балкон 4 м², лёгкая сложность, подсказки по шагам');
+  if (mode === 'campaign') toast('Кампания: балкон, 100 €, история в письмах');
+}
+if ($('menuTraining')) $('menuTraining').onclick = ()=>openNewGame('training');
+if ($('menuCampaign')) $('menuCampaign').onclick = ()=>openNewGame('campaign');
+if ($('menuFree')) $('menuFree').onclick = ()=>openNewGame('free');
+if ($('menuContinue')) $('menuContinue').onclick = ()=>{ menuClose(); loadFromStorage(); };
+if ($('menuSettings')) $('menuSettings').onclick = ()=>{ syncMenuSettings(); $('mainSettings').classList.add('on'); };
+if ($('mainSettingsClose')) $('mainSettingsClose').onclick = ()=>$('mainSettings').classList.remove('on');
+if ($('menuCamInvert')) $('menuCamInvert').onclick = ()=>{ setCamInvertY(!camInvertY); syncMenuSettings(); };
+if ($('menuCurrency')) $('menuCurrency').onchange = e=>{ setCurrency(e.target.value); syncMenuSettings(); };
+if ($('menuSound')) $('menuSound').onclick = ()=>{ SFX.setOn(!SFX.on); syncMenuSettings(); };
+/* повторный показ того, что по замыслу смотрят один раз: иначе посмотреть заново нельзя */
+if ($('menuIntroAgain')) $('menuIntroAgain').onclick = ()=>{
+  hideIntro(false); showIntro(); $('mainSettings').classList.remove('on');
+};
+if ($('menuPrologueAgain')) $('menuPrologueAgain').onclick = ()=>{
+  hidePrologue(false); showPrologue(); $('mainSettings').classList.remove('on');
+};
+if ($('menuPanelsReset')) $('menuPanelsReset').onclick = ()=>{
+  resetPanelLayout();
+  toast('Вид панелей сброшен: порядок заводской, все развёрнуты');
+  $('mainSettings').classList.remove('on');
+};
+if ($('menuTutorReset')) $('menuTutorReset').onclick = ()=>{
+  tutorDone = false; tutorStep = 0; resetTutorFlags();
+  if (world && typeof renderTutor === 'function'){ tutorTick(); }
+  toast(world ? 'Подсказки включены — они пройдут заново' : 'Подсказки включатся в новом сезоне');
+  $('mainSettings').classList.remove('on');
+};
+
+
+/* ---------------- вступление и письмо тёти Розы (раунд 19) ----------------
+   Вступление — один раз на браузер: это знакомство, повторять его в каждом
+   сезоне незачем. Письмо Розы — один раз на браузер тоже, но открывается оно
+   в момент старта кампании (и только кампании), до создания мира.
+   Флаги живут в localStorage, а не в сейве: вступление показывается раньше,
+   чем существует мир, и «видел/не видел» — свойство человека, не сезона.   */
+const INTRO_KEY = 'vgIntroSeen', PROLOGUE_KEY = 'vgPrologueSeen';
+function flagGet(k){ try { return localStorage.getItem(k) === '1'; } catch(e){ return false; } }
+function flagSet(k){ try { localStorage.setItem(k, '1'); } catch(e){} }
+
+function introSeen(){ return flagGet(INTRO_KEY); }
+function showIntro(){ const m = $('introScreen'); if (m) m.classList.add('on'); }
+function hideIntro(mark){
+  const m = $('introScreen'); if (m) m.classList.remove('on');
+  if (mark !== false) flagSet(INTRO_KEY);
+}
+function maybeShowIntro(){
+  if (introSeen()) { hideIntro(false); return false; }
+  showIntro();
+  return true;
+}
+if ($('introGo')) $('introGo').onclick = ()=>{ hideIntro(); playSfx('click'); };
+
+function prologueSeen(){ return flagGet(PROLOGUE_KEY); }
+function showPrologue(){ const m = $('campaignPrologue'); if (m) m.classList.add('on'); }
+function hidePrologue(mark){
+  const m = $('campaignPrologue'); if (m) m.classList.remove('on');
+  if (mark !== false) flagSet(PROLOGUE_KEY);
+}
+/* кнопка «Начать сезон»: в кампании сначала письмо, свободный сезон — сразу */
+function requestStart(){
+  if (pending.campaign && !prologueSeen()){ showPrologue(); return false; }
+  startGame();
+  return true;
+}
+if ($('prologueBack')) /* «Вернуться» — не отказ: письмо покажется снова при следующем старте кампании */
+$('prologueBack').onclick = ()=>{ hidePrologue(false); };
+if ($('prologueGo')) $('prologueGo').onclick = ()=>{ hidePrologue(); startGame(); };
+
+/* ---------------- панели: свернуть и подвинуть (раунд 19) ----------------
+   Кнопки вставляются в заголовок каждой панели левой и правой колонки.
+   Свёрнутая панель оставляет только строку заголовка; порядок и свёрнутость
+   запоминаются в localStorage, чтобы телефон и монитор открывались так же,
+   как игрок их оставил. Разворот в карточку (.zoomBtn) это не отменяет.    */
+const PANEL_KEY = 'vgPanelPrefs';
+const PB_ICON = {
+  open:  '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 7h8L5 2z" fill="currentColor"/></svg>',
+  shut:  '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8L5 8z" fill="currentColor"/></svg>',
+  up:    '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2l4 5H1z" fill="currentColor"/></svg>',
+  down:  '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 8L1 3h8z" fill="currentColor"/></svg>'
+};
+function panelCols(){
+  return Array.from(document.querySelectorAll('#dashGrid .col.left, #dashGrid .col.right'));
+}
+function panelEls(col){
+  return Array.from(col.querySelectorAll(':scope > .panel[data-p]'));
+}
+function readPanelPrefs(){
+  try {
+    const v = JSON.parse(localStorage.getItem(PANEL_KEY) || '{}') || {};
+    return { order:(v.order && typeof v.order === 'object') ? v.order : {},
+             fold: (v.fold  && typeof v.fold  === 'object') ? v.fold  : {} };
+  } catch(e){ return {order:{}, fold:{}}; }
+}
+function writePanelPrefs(p){ try { localStorage.setItem(PANEL_KEY, JSON.stringify(p)); } catch(e){} }
+function syncPanelButtons(){
+  panelCols().forEach(col=>{
+    const list = panelEls(col);
+    list.forEach((panel, i)=>{
+      const up = panel.querySelector('.pbtn.mv.up'), down = panel.querySelector('.pbtn.mv.down');
+      if (up) up.disabled = i === 0;
+      if (down) down.disabled = i === list.length - 1;
+    });
+  });
+}
+function applyPanelPrefs(){
+  const prefs = readPanelPrefs();
+  panelCols().forEach(col=>{
+    const key = col.classList.contains('left') ? 'left' : 'right';
+    const order = Array.isArray(prefs.order[key]) ? prefs.order[key] : null;
+    if (order){
+      const byKey = new Map(panelEls(col).map(el=>[el.dataset.p, el]));
+      order.forEach(k=>{ const el = byKey.get(k); if (el) col.appendChild(el); });
+    }
+    panelEls(col).forEach(panel=>{
+      const folded = !!prefs.fold[panel.dataset.p];
+      panel.classList.toggle('isFolded', folded);
+      const b = panel.querySelector('.pbtn.fold');
+      if (b){
+        b.setAttribute('aria-expanded', String(!folded));
+        b.innerHTML = folded ? PB_ICON.shut : PB_ICON.open;
+        b.title = folded ? 'Развернуть панель' : 'Свернуть панель';
+      }
+    });
+  });
+  syncPanelButtons();
+}
+function foldPanel(panel, folded){
+  if (!panel) return false;
+  const key = panel.dataset.p;
+  panel.classList.toggle('isFolded', !!folded);
+  const prefs = readPanelPrefs();
+  prefs.fold[key] = !!folded;
+  writePanelPrefs(prefs);
+  applyPanelPrefs();
+  return true;
+}
+function savePanelOrder(){
+  const prefs = readPanelPrefs();
+  panelCols().forEach(col=>{
+    const key = col.classList.contains('left') ? 'left' : 'right';
+    prefs.order[key] = panelEls(col).map(el=>el.dataset.p);
+  });
+  writePanelPrefs(prefs);
+}
+function movePanel(panel, dir){
+  if (!panel) return false;
+  const parent = panel.parentElement;
+  const list = Array.from(parent.querySelectorAll(':scope > .panel[data-p]'));
+  const i = list.indexOf(panel), j = i + (dir < 0 ? -1 : 1);
+  if (j < 0 || j >= list.length) return false;
+  if (dir < 0) parent.insertBefore(panel, list[j]);
+  else parent.insertBefore(list[j], panel);
+  savePanelOrder();
+  syncPanelButtons();
+  return true;
+}
+const PANEL_DEFAULT = {left:[], right:[]};
+/* вернуть заводской вид: порядок из первого запуска, все панели развёрнуты */
+function resetPanelLayout(){
+  try { localStorage.removeItem(PANEL_KEY); } catch(e){}
+  panelCols().forEach(col=>{
+    const key = col.classList.contains('left') ? 'left' : 'right';
+    const map = new Map(panelEls(col).map(el=>[el.dataset.p, el]));
+    (PANEL_DEFAULT[key] || []).forEach(k=>{ const el = map.get(k); if (el) col.appendChild(el); });
+  });
+  applyPanelPrefs();
+  return true;
+}
+function initPanelLayout(){
+  let made = 0;
+  panelCols().forEach(col=>{
+    const ckey = col.classList.contains('left') ? 'left' : 'right';
+    if (!PANEL_DEFAULT[ckey].length) PANEL_DEFAULT[ckey] = panelEls(col).map(el=>el.dataset.p);
+    panelEls(col).forEach(panel=>{
+      const h2 = panel.querySelector('h2');
+      if (!h2 || h2.querySelector('.pbtns')) return;
+      // название -> span, чтобы кнопки не обрезались многоточием в узкой колонке
+      const keep = [];
+      Array.from(h2.childNodes).forEach(n=>{ if (n.nodeType === 3 && n.textContent.trim()) keep.push(n); });
+      if (keep.length){
+        const t = document.createElement('span');
+        t.className = 'ptitle';
+        t.textContent = keep.map(n=>n.textContent).join(' ').trim();
+        keep.forEach(n=>n.remove());
+        h2.insertBefore(t, h2.firstChild);
+      }
+      const box = document.createElement('span');
+      box.className = 'pbtns';
+      box.innerHTML = '<button class="pbtn fold" type="button" aria-expanded="true" title="Свернуть панель">'+PB_ICON.open+'</button>'+
+                      '<button class="pbtn mv up" type="button" title="Поднять панель">'+PB_ICON.up+'</button>'+
+                      '<button class="pbtn mv down" type="button" title="Опустить панель">'+PB_ICON.down+'</button>';
+      h2.appendChild(box);
+      h2.classList.add('hasPbtns');
+      box.querySelector('.fold').onclick = ()=>foldPanel(panel, !panel.classList.contains('isFolded'));
+      box.querySelector('.mv.up').onclick = ()=>movePanel(panel, -1);
+      box.querySelector('.mv.down').onclick = ()=>movePanel(panel, 1);
+      made++;
+    });
+  });
+  applyPanelPrefs();
+  return made;
+}
+
 /* ---------------- запуск ---------------- */
 resize();
 buildStart();
 renderResumeBox();
+menuShow();
+initPanelLayout();
+syncMenuSettings();
 requestAnimationFrame(frame);
 /* надёжная копия: если браузер вычистил localStorage, сейв поднимется из IndexedDB.
    Проверяем хранилище заранее — карточка «Сохранение» показывает статус. */
@@ -2520,6 +3863,7 @@ window.VG = {
             kg:storeKg(world), lots:world.wh.lots.length, rent:whRentDay(world) }),
   market:()=>Object.fromEntries(Object.keys(CROPS).map(c=>[c, +priceToday(world,c).toFixed(2)])),
   mail:()=>world.mail, answer:(id,i)=>answerMail(world,id,i),
+  archive:()=>(world.camp && world.camp.archive) || [],
   prune:(n)=>pruneLower(world, n||2),
   buy:(id)=>buyItem(world, id),
   contract:(i)=>signContract(world, i),
@@ -2531,5 +3875,30 @@ window.VG = {
     drawScene(); return cam.mode; },
   zoom:(z)=>{ cam.zoom = z; drawScene(); },
   shop:()=>SHOP(),
-  missions:()=>MISSIONS.map(m=>m.text)
+  missions:()=>MISSIONS.map(m=>m.text),
+  menu:(on)=>{ if (on===false) menuToStart(); else menuShow(); return (document.getElementById('mainMenu')||{}).className; },
+  menuToStart,
+  menuClose, menuShow, openNewGame,
+  intro:{ seen:introSeen, show:showIntro, hide:hideIntro, visible:()=>{ const m=$('introScreen'); return !!(m && m.classList.contains('on')); } },
+  prologue:{ seen:prologueSeen, show:showPrologue, hide:hidePrologue, request:requestStart,
+             visible:()=>{ const m=$('campaignPrologue'); return !!(m && m.classList.contains('on')); } },
+  camp:{
+    letters:()=>MAILBOX.map(m=>m.id),
+    tick:()=>{ campaignTick(world); return world.mail.map(m=>m.id); },
+    push:(id)=>{ const r = pushMail(world, id); return r; },
+    rep:(d, why)=>campaignRep(world, d, why),
+    spend:(euros, flag, ok, warn)=>campSpend(world, euros, flag, ok, warn),
+    cost:(base)=>letterCost(world, base),
+    decisions:()=>storyDecisions(),
+    zoom:()=>mailZoomHTML()
+  },
+  speed:{ paint:paintSpeed, get:()=>speed, set:s=>{ speed=s; return paintSpeed(true); } },
+  tutor:{ fold:tutorFoldTargets, scroll:tutorScrollTarget, step:()=>tutorStep,
+          list:()=>tutorSteps(), camp:()=>TUTOR_CAMP, answered:()=>answeredLetters(),
+          next:()=>{ const b=$('tutorNext'); if (b && !b.hidden){ b.click(); return true; } return false; } },
+  panels:{ init:initPanelLayout, prefs:readPanelPrefs, fold:foldPanel, move:movePanel,
+           apply:applyPanelPrefs, reset:resetPanelLayout, default:PANEL_DEFAULT,
+           clear:()=>{ try{ localStorage.removeItem(PANEL_KEY); }catch(e){} },
+           keys:()=>{ const o={}; panelCols().forEach(c=>{ o[c.classList.contains('left')?'left':'right'] = panelEls(c).map(e=>e.dataset.p); }); return o; } },
+  settingsTab:(id)=>{ if (typeof settingsTab === 'function') return settingsTab(id); return null; }
 };

@@ -73,14 +73,18 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c ? '✅ ' : '❌ ') +
      'рецепт ставит EC и pH в коридор фазы', `${set.after.ec} / ${set.after.ph} (${set.R.name})`);
 
   // ---------- клавиши ----------
-  const keys = await page.evaluate(()=>{
+  const keys = await page.evaluate(async ()=>{
     const press = k => window.dispatchEvent(new KeyboardEvent('keydown', {key:k, bubbles:true}));
+    // с раунда 15 смена проекции идёт через короткое гашение: вид меняется
+    // не в тот же кадр, а через ~0,4 с — дадим ему доехать
+    const settle = ()=>new Promise(r=>setTimeout(r, 450));
     setPage('greenhouse');
     const r = {};
     press(' '); r.paused = paused; r.label = document.getElementById('btnPause').textContent; press(' ');
     press('m'); r.shop = page; press('p'); r.settings = page; press('g'); r.home = page;
-    press('1'); r.camTop = document.querySelector('#camBar button[data-view="top"]').classList.contains('on');
-    press('5');
+    press('1'); await settle();
+    r.camTop = document.querySelector('#camBar button[data-view="top"]').classList.contains('on');
+    press('5'); await settle();
     const lampBefore = world.ctrl.lampEnabled; press('d'); r.lamp = world.ctrl.lampEnabled !== lampBefore;
     const kgBefore = world.harvestedKg; press('h'); r.harvest = world.harvestedKg >= kgBefore;
     press('f'); r.pred = document.getElementById('pred').classList.contains('on'); press('f');

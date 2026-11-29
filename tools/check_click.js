@@ -4,6 +4,7 @@ const chromium = require('@sparticuz/chromium');
   const browser = await pw.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true });
   const page = await browser.newPage({ viewport:{width:1280, height:900} });
   await page.goto('http://localhost:8080/index.html?k=2', { waitUntil:'domcontentloaded', timeout:60000 });
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
   await page.waitForTimeout(500);
   await page.click('#startBtn');
   await page.waitForTimeout(400);

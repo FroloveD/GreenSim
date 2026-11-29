@@ -7,6 +7,7 @@ const { shotFile } = require('./paths');
   const errs=[]; page.on('pageerror',e=>errs.push('PAGEERROR: '+e.message));
   page.on('console',m=>{ if(m.type()==='error') errs.push('CONSOLE: '+m.text()); });
   const resp = await page.goto('http://localhost:8080/', { waitUntil:'domcontentloaded', timeout:60000 });
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
   await page.waitForTimeout(800);
   const title = await page.title();
   await page.click('#startBtn');

@@ -19,6 +19,9 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c?'✅ ':'❌ ')+m+(ex
 /* мир без штатной лампы: ставим ровно то, что проверяем */
 function world(){
   const w = M.makeWorld({profile:'balcony', crop:'tomato', seed:21, site:'ekb', startDoy:15});
+  // с раунда 23 в холодном регионе балкон идёт с плёнкой и обогревателем: термостат
+  // держит температуру и маскирует вклад лампы. Здесь проверяем буфер, а не отопление.
+  w.has.windowFilm = false; w.has.heatBoost = false; w.startKit = [];
   w.has.lampBase = false; w.has.ledStrip = false; w.has.led = false; w.has.panel = false;
   w.has.strip2 = false; w.upg.ledBoost = false;
   w.money = 5000; w.stock.waterM3 = 20;

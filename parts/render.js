@@ -51,21 +51,58 @@ function camPreset(mode){
   }
   return {yaw:CAM_HOME.yaw, pitch:CAM_HOME.pitch, dist:CAM_HOME.dist, zoom:CAM_HOME.zoom, target:{...CAM_HOME.target}};
 }
-/* плавный переход камеры к положению (используется кнопками вида и сбросом) */
+/* Плавный переход камеры к положению (кнопки вида, «Растение», сброс).
+   Переход длится 0,75 с и идёт по smoothstep: разгон и торможение мягкие,
+   без рывка в начале и «щелчка» в конце. Угол доворачивается коротким путём —
+   иначе при листании кустов камера уезжала через всю теплицу.             */
+const CAM_FLIGHT = 0.75;
+function shortYaw(from, to){
+  let d = (to - from) % (Math.PI*2);
+  if (d > Math.PI) d -= Math.PI*2;
+  if (d < -Math.PI) d += Math.PI*2;
+  return from + d;
+}
 function camTo(to, dur){
   const dst = {yaw:to.yaw, pitch:to.pitch, dist:to.dist, zoom:to.zoom,
                x:(to.tx!==undefined?to.tx:to.x), y:(to.ty!==undefined?to.ty:to.y),
                z:(to.tz!==undefined?to.tz:to.z)};
-  camTween = {t:0, dur:dur||0.36, to:dst,
+  dst.yaw = shortYaw(cam.yaw, dst.yaw);
+  // далёкий переход чуть длиннее близкого: скачок из «сверху» в «растение»
+  // не должен пролетать за то же время, что и поворот на пять градусов
+  const span = Math.abs(dst.yaw - cam.yaw) + Math.abs(dst.dist - cam.dist)*0.9
+             + Math.abs(dst.x - cam.target.x)*0.5 + Math.abs(dst.z - cam.target.z)*0.5;
+  const d = dur || clamp(CAM_FLIGHT*(0.78 + 0.22*Math.min(1, span/2.2)), 0.55, CAM_FLIGHT*1.15);
+  camTween = {t:0, dur:d, to:dst,
     from:{yaw:cam.yaw, pitch:cam.pitch, dist:cam.dist, zoom:cam.zoom,
           x:cam.target.x, y:cam.target.y, z:cam.target.z}};
   cam.vel.yaw = 0; cam.vel.pitch = 0;
 }
+/* Переход между ортопроекцией (сверху/фронт) и перспективой нельзя проехать
+   камерой: это разные проекции, и раньше вид просто «щёлкал». Теперь сцена
+   мягко гаснет (0,16 с), кадр меняется и так же мягко проявляется (0,24 с). */
+let projFade = 0, projPhase = 0, projPending = null;
+function projTransition(fn){
+  if (projPhase === 1){ projPending = fn; return; }   // уже гасим — подменим действие
+  projPending = fn; projPhase = 1;
+}
+function projStep(dt){
+  if (projPhase === 1){
+    projFade = Math.min(1, projFade + dt/0.16);
+    if (projFade >= 1){
+      if (projPending) projPending();
+      projPending = null; projPhase = -1;
+    }
+  } else if (projPhase === -1){
+    projFade = Math.max(0, projFade - dt/0.24);
+    if (projFade <= 0){ projFade = 0; projPhase = 0; }
+  }
+}
+
 function camStep(dt){
   if (camTween){
     camTween.t += dt;
     const k = clamp(camTween.t/camTween.dur, 0, 1);
-    const e = 1 - Math.pow(1-k, 3);
+    const e = k*k*(3-2*k);                 // smoothstep: мягко на обоих концах
     const f = camTween.from, t = camTween.to;
     cam.yaw   = lerp(f.yaw, t.yaw, e);
     cam.pitch = lerp(f.pitch, t.pitch, e);
@@ -588,6 +625,12 @@ function drawScene(){
     ctx.fillStyle = 'rgba(214,240,224,.85)'; ctx.font = '9px ui-monospace,monospace';
     ctx.fillText('СВЕТ НА ЛИСТЕ, µmol/м²·с', lx+10, ly+25);
     ctx.fillText('0', lx+8, ly+7); ctx.fillText('700+', lx+lw-30, ly+7);
+  }
+
+  // затухание при смене проекции
+  if (projFade > 0.002){
+    ctx.fillStyle = 'rgba(7,11,9,'+(projFade*0.94).toFixed(3)+')';
+    ctx.fillRect(0, 0, W, H);
   }
 
   // подпись камеры

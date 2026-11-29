@@ -36,6 +36,30 @@ const moneyS = v => {
   return sign + Math.round(x).toLocaleString('ru-RU') + ' ' + cur().sym;
 };
 
+/* ---------------- журнал событий ----------------
+   Один вход для всех записей: категория, день и час, важность. До 400 строк,
+   дальше старое вытесняется. «Проблемы» в интерфейсе — это k:bad/warn в любой
+   категории, поэтому фильтр не требует отдельного поля.                      */
+const LOG_MAX = 400;
+const LOG_CATS = {fail:'Аварии', cli:'Климат', money:'Деньги', crop:'Урожай', camp:'Кампания', task:'Дела'};
+/* «Ворота» для повторяющихся поводов: одно и то же событие (перегрев, сушь…)
+   пишется не чаще, чем раз в N дней — иначе журнал за сезон превращается
+   в одну и ту же строку каждые сутки.                                      */
+function logGate(w, key, days){
+  if (!w.logGate) w.logGate = {};
+  const last = w.logGate[key];
+  if (last !== undefined && w.day - last < days) return false;
+  w.logGate[key] = w.day;
+  return true;
+}
+function logEvent(w, cat, msg, k){
+  if (!w) return;
+  if (!w.log) w.log = [];
+  w.log.unshift({d:w.day, h:Math.floor(w.hour || 0), t:'Д'+w.day, cat:cat || 'task', m:msg, k:k || ''});
+  if (w.log.length > LOG_MAX) w.log.length = LOG_MAX;
+  if (k === 'bad') w.logUnread = (w.logUnread || 0) + 1;
+}
+
 const CFG = {
   lat: 52.0,
   floorW: 4.0, floorD: 3.0,          // размер отрендеренной площадки, м
@@ -106,19 +130,21 @@ for (const k in CROP_LIGHT) Object.assign(CROPS[k], CROP_LIGHT[k]);
    priceF — множитель цены реализации, driftF — скорость дрейфа датчиков,
    eventF — частота погодных событий.                                     */
 const DIFFICULTY = {
-  easy: { id:'easy', name:'Лёгкая', fixedF:0.70, failF:0.55, priceF:1.12, driftF:0.6, eventF:0.8,
-          note:'прощает ошибки: дешевле содержание, реже аварии, цена выше; балкон стартует с утеплителем и обогревателем' },
-  normal: { id:'normal', name:'Обычная', fixedF:1.00, failF:1.00, priceF:1.00, driftF:1.0, eventF:1.0,
+  easy: { id:'easy', name:'Лёгкая', fixedF:0.70, failF:0.55, priceF:1.12, shopF:0.80, driftF:0.6, eventF:0.8,
+          note:'прощает ошибки: дешевле содержание и магазин, реже аварии, цена выше; балкон стартует с утеплителем и обогревателем' },
+  normal: { id:'normal', name:'Обычная', fixedF:1.00, failF:1.00, priceF:1.00, shopF:1.00, driftF:1.0, eventF:1.0,
           note:'базовый баланс: как в жизни, без поблажек и без издевательств' },
-  hard: { id:'hard', name:'Жёсткая', fixedF:1.25, failF:1.60, priceF:0.95, driftF:1.5, eventF:1.25,
-          note:'тонкая маржа: аварии чаще, датчики врут злее, оптовая цена ниже' }
+  hard: { id:'hard', name:'Жёсткая', fixedF:1.25, failF:1.60, priceF:0.95, shopF:1.10, driftF:1.5, eventF:1.25,
+          note:'тонкая маржа: аварии чаще, магазин дороже, датчики врут злее, оптовая цена ниже' }
 };
 
 const PROFILES = {
   hobby: {
-    id:'hobby', name:'Хобби', start:1000, area:120, startDoy:91, priceF:1.8,
-    fixedDay:14, heatPerM2:0.12, uaPerM2:3.4, volPerM2:2.6, capPerM2:9.0e3, lampPerM2:45,
-    co2PerM2:6, labor:1.0, upgF:0.30, loanMax:0, note:'120 м², прямые продажи, премиальная цена'
+    id:'hobby', name:'Хобби', start:1000, area:20, startDoy:91, priceF:1.8,
+    // постоянные расходы — единственная абсолютная величина профиля, остальные
+    // заданы на м²; при площади 20 м² 14 €/сут давали 0,7 €/м² вместо 0,12 у соседей
+    fixedDay:2.4, heatPerM2:0.12, uaPerM2:3.4, volPerM2:2.6, capPerM2:9.0e3, lampPerM2:45,
+    co2PerM2:6, labor:1.0, upgF:0.30, loanMax:0, note:'20 м², прямые продажи, премиальная цена'
   },
   farm: {
     id:'farm', name:'Ферма', start:10000, area:400, startDoy:91, priceF:1.0,
@@ -256,7 +282,7 @@ function setGrowSys(w, id){
   w.sys = id;
   // смена системы — это новая корневая зона: гнили и вредители начинают с чистого листа
   w.disease = Math.max(0, w.disease-0.35);
-  w.log.unshift({t:'Д'+w.day, m:'Система выращивания: '+S.name+(cost?' (−'+money(cost)+')':''), k:'hl'});
+  logEvent(w, 'task', 'Система выращивания: '+S.name+(cost?' (−'+money(cost)+')':''), 'hl');
   return {ok:true, msg:S.name+' — готово'};
 }
 
@@ -297,14 +323,14 @@ function netBuy(w, crop){
   if (!NET.kgM2Day[cr]) return {ok:false, msg:'Для этой культуры нет контракта на объём'};
   w.money -= cost; w.cost.upgrade += cost;
   w.net.houses.push({crop:cr, day:w.day, price:cost});
-  w.log.unshift({t:'Д'+w.day, m:`Открыт филиал №${w.net.houses.length}: ${CROPS[cr].name}, 400 м²`, k:'hl'});
+  logEvent(w, 'task', `Открыт филиал №${w.net.houses.length}: ${CROPS[cr].name}, 400 м²`, 'hl');
   return {ok:true, msg:`Филиал №${w.net.houses.length} открыт · −${money(Math.round(cost))}`};
 }
 function netSell(w, i){
   const h = w.net.houses[i]; if (!h) return false;
   const back = Math.round(h.price*NET.refund);
   w.money += back; w.net.houses.splice(i,1);
-  w.log.unshift({t:'Д'+w.day, m:`Филиал продан за ${money(back)}`, k:''});
+  logEvent(w, 'money', `Филиал продан за ${money(back)}`, '');
   return back;
 }
 /* ежедневное начисление по филиалам — вызывается в newDay */
@@ -351,6 +377,7 @@ const GEAR = {
   rain:       {ch:1, why:'Запас воды на 40 м³: полив и подпитка идут каждый день, и бегать за водой некогда.'},
   repair:     {ch:0, why:'Сломалось — чинить сразу: простой оборудования в разгар плодоношения дороже ремонта. Ремонт доступен с первого дня: отказы случаются и на балконе.'},
 
+  autoTimer:  {ch:1, why:'Контроллер таймеров — это расписание: свет, полив по датчику и CO₂ работают без вас. Без него всё включается руками.'},
   climatePC:  {ch:2, why:'Перестаёте жить у пульта: контроллер сам держит T и RH и пишет логи колебаний.'},
   ups:        {ch:2, why:'Отключение света останавливает котёл. ИБП держит отопление, пока не дадут ток.'},
   led:        {ch:2, why:'190 µmol на всю площадь — промышленная досветка. На 4 м² она не окупится, на 400 м² — решает.'},
@@ -387,9 +414,9 @@ const MAILBOX = [
         'но тогда придётся продавать быстрее, чем хочется.',
    opts:[
      {label:'Взять '+money(300)+' в долг', desc:'+'+money(300)+' сейчас, долг с процентами', apply:w=>{ w.money+=300; w.loan+=300;
-        w.log.unshift({t:'Д'+w.day,m:'Тётя Роза одолжила '+money(300),k:'hl'}); }},
+        logEvent(w, 'money', 'Тётя Роза одолжила '+money(300), 'hl'); }},
      {label:'Обойтись своими', desc:'без долга: только '+money(100)+' и смекалка', apply:w=>{
-        w.log.unshift({t:'Д'+w.day,m:'Решено: без долгов',k:''}); }}
+        logEvent(w, 'task', 'Решено: без долгов', ''); }}
    ]},
   {id:'goal1', subj:'«Пора выбираться с балкона»',
    when:w=>w.camp && w.camp.ch===0 && chapterSales(w)>=CHAPTERS[0].goal && !w.camp.seen.includes('goal1'),
@@ -441,7 +468,7 @@ const MAILBOX = [
    opts:[
      {label:'Перейти на DWC ('+money(180)+')', desc:'глубинная культура: вода ×0.55, рост +8%, риск гнили ×1.5',
       apply:w=>{ const r = setGrowSys(w,'dwc');
-        if (!r.ok) w.log.unshift({t:'Д'+w.day, m:'Гидропоника: '+r.msg+' — вернуться можно в «Параметрах»', k:''}); }},
+        if (!r.ok) logEvent(w, 'task', 'Гидропоника: '+r.msg+' — вернуться можно в «Параметрах»', ''); }},
      {label:'Остаться на грунте', desc:'надёжнее, зато медленнее', apply:w=>{}}
    ]},
 
@@ -453,7 +480,7 @@ const MAILBOX = [
    opts:[
      {label:'Начать сеть', desc:'открывается раздел «Сеть» и цель главы',
       apply:w=>{ w.camp.ch = 3; w.camp.soldBase = w.soldEur||0; w.camp.seen.push('ch3');
-        w.log.unshift({t:'Д'+w.day, m:'Глава 4: сеть теплиц', k:'hl'}); }},
+        logEvent(w, 'task', 'Глава 4: сеть теплиц', 'hl'); }},
      {label:'Пока коплю на теплицу', desc:'вернуться к этому позже',
       apply:w=>{ w.camp.wait=(w.camp.wait||0)+1; }}
    ]},
@@ -463,7 +490,168 @@ const MAILBOX = [
    body:'Три теплицы, свои люди, свои контракты. Ты прошёл путь от двух горшков на балконе до сети — и, что важнее, '+
         'научился считать свет, влажность и деньги. Дальше сезон закрывается сам: сеть работает, вы только принимаете решения. '+
         'Можно продолжать до конца сезона и смотреть, сколько она принесёт.',
-   opts:[{label:'Продолжать сезон', desc:'пусть работает', apply:w=>{ if (w.net) w.net.won = true; }}]}
+   opts:[{label:'Продолжать сезон', desc:'пусть работает', apply:w=>{ if (w.net) w.net.won = true; }}]},
+
+  /* --- глава «Сеть»: покупатели, качество, поставщики --------------------
+     Эти письма пришли из соседней ветки agent/greensim-p0-stabilization.
+     Тексты сохранены, механика переведена на нашу: журнал logEvent,
+     общая проверка трат campSpend, репутация внутри сезона campaignRep.  */
+  {id:'cafeTrial', subj:'«Кафе за углом просит пробную поставку» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=0 && w.day>=8 && !w.camp.seen.includes('cafeTrial'),
+   body:'У меня для тебя первая новость из настоящего бизнеса. Небольшое кафе рядом с домом готово попробовать твою зелень. '+
+        'Им важны не красивые обещания, а одинаковый вес, чистая упаковка и поставка к открытию кухни. Объём пока маленький — '+
+        'только тестовая партия. Можно потратить немного денег на упаковку и доставку, зато появится шанс на постоянного покупателя. '+
+        'Или пока продавать напрямую соседям и не связывать оборотные деньги.',
+   opts:[
+     {label:'Подготовить тестовую поставку (−{cost})', cost:45, desc:'вложиться в упаковку и логистику: кафе запомнит надёжность',
+      apply:w=>{ const c = letterCost(w, 45);
+                 if (campSpend(w, c, 'cafe', 'Подготовлена тестовая поставка для местного кафе (−'+money(c)+')',
+                                       'Не хватило денег на тестовую поставку кафе — заказ отложен'))
+                   campaignRep(w, 4, 'кафе получило надёжную тестовую поставку'); }},
+     {label:'Пока отказаться', desc:'сохранить деньги и сосредоточиться на выращивании',
+      apply:w=>{ campMark(w, 'cafe', false, 'Решено пока не брать заказ кафе', '');
+                 campaignRep(w, -1, 'отказ от первой возможности закрепить покупателя'); }}
+   ]},
+  {id:'firstCustomer', subj:'«Первый постоянный покупатель» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=0 && w.day>=12 && (w.camp.seen.includes('gear0') || w.camp.ch>0) && !w.camp.seen.includes('firstCustomer'),
+   body:'Сегодня мне написала Марина из соседнего офиса. Она попробовала твою зелень и спросила, сможешь ли ты приносить '+
+        'одинаковую партию каждую неделю. Это хороший знак, но не обещай объём, который пока не можешь собрать. '+
+        'Записывай дату срезки, вес, качество и фактическую цену продажи. Через месяц эти записи покажут, что действительно '+
+        'пользуется спросом, а что ты выращиваешь просто потому, что самому нравится. Первый постоянный покупатель ценен '+
+        'не только деньгами — он помогает планировать следующий цикл.',
+   opts:[{label:'Записать требования покупателя', desc:'стабильность важнее обещаний',
+          apply:w=>campMark(w, 'firstCustomer', true, 'Записаны требования первого постоянного покупателя', '')}]},
+  {id:'roomSupplier', subj:'«Не экономь на мелочах» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=1 && w.day>=14 && (w.camp.seen.includes('gear1') || w.camp.ch>1) && !w.camp.seen.includes('roomSupplier'),
+   body:'Позвонил поставщик субстрата. Предлагает большую скидку, если возьмёшь сразу много мешков. Я бы не торопилась: '+
+        'в комнате мало места, а запас, который лежит месяцами, связывает деньги и мешает работать. Сначала посчитай расход '+
+        'на один цикл и оставь небольшой резерв. Ещё попроси паспорт партии и проверяй, одинаковы ли свойства материала '+
+        'от поставки к поставке. Дешёвое сырьё с непредсказуемым составом может обойтись дороже хорошего.',
+   opts:[{label:'Заказывать небольшими партиями', desc:'не замораживать деньги в лишнем запасе',
+          apply:w=>campMark(w, 'roomSupplier', true, 'Выбран осторожный запас субстрата', '')}]},
+  {id:'qualityTalk', subj:'«Покупатель заметил разницу между партиями» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=1 && w.day>=18 && (w.camp.seen.includes('gear1') || w.camp.ch>1) && !w.camp.seen.includes('qualityTalk'),
+   body:'Марина прислала отзыв: одна партия была сочной и ровной, а следующая заметно отличалась по размеру и свежести. '+
+        'Это не катастрофа — для молодой фермы нормально учиться на обратной связи. Но постоянный покупатель оценивает '+
+        'повторяемость, а не лучший отдельный урожай. Можно потратить деньги на контроль взвешивания, сортировку и упаковку. '+
+        'Второй путь — честно предупредить, что пока поставки нерегулярны, и не брать на себя лишних обязательств.',
+   opts:[
+     {label:'Ввести контроль партии (−{cost})', cost:85, desc:'расход сейчас, зато подготовка к требовательным заказам',
+      apply:w=>{ const c = letterCost(w, 85);
+                 if (campSpend(w, c, 'quality', 'Введён контроль веса и качества партий (−'+money(c)+')',
+                                       'Не хватило денег на контроль качества — решение отложено'))
+                   campaignRep(w, 5, 'введён контроль качества партий'); }},
+     {label:'Работать без дополнительных расходов', desc:'не обещать стабильность, пока процесс не отлажен',
+      apply:w=>{ campMark(w, 'quality', false, 'Контроль качества отложен до роста объёмов', 'warn');
+                 campaignRep(w, -3, 'покупатель не получил гарантий стабильного качества'); }}
+   ]},
+  {id:'greenhouseOrder', subj:'«Большой заказ — большая ответственность» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=2 && w.day>=18 && (w.camp.seen.includes('gear2') || w.camp.ch>2) && !w.camp.seen.includes('greenhouseOrder'),
+   body:'На этой неделе оптовик попросил подтвердить регулярные поставки. Объём заманчивый, но у него строгая приёмка: '+
+        'одинаковая зрелость, чистая тара и точное время доставки. Не соглашайся на весь объём, пока не проверишь, '+
+        'сколько реально собирается за неделю и сколько остаётся после собственных нужд и потерь. Я однажды подписала '+
+        'слишком большой заказ и несколько дней искала дополнительную смену. С тех пор сначала считаю устойчивый объём, '+
+        'а уже потом обещаю клиенту.',
+   opts:[{label:'Подтверждать только проверенный объём', desc:'не обещать больше стабильной мощности',
+          apply:w=>campMark(w, 'greenhouseOrder', true, 'Оптовику подтверждён только проверенный объём', '')}]},
+  {id:'backupPlan', subj:'«Перед большим сезоном нужен план Б» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=2 && w.day>=25 && (w.camp.seen.includes('gear2') || w.camp.ch>2) && !w.camp.seen.includes('backupPlan'),
+   body:'Сергей предупредил: на прошлой неделе в районе на несколько часов отключали электричество. В большой теплице '+
+        'это уже не бытовая неприятность — остановка насосов и климатического оборудования может испортить результат '+
+        'нескольких недель. Полноценная резервная система дорогая, но хотя бы план действий должен быть: контакты сервиса, '+
+        'порядок ручного управления и список оборудования, которое нельзя оставлять без питания. Можно оплатить подготовку '+
+        'такого плана и проверку критичных узлов. Или пока ограничиться памяткой и надеяться, что перебои обойдут стороной.',
+   opts:[
+     {label:'Подготовить резервный план (−{cost})', cost:180, desc:'проверка критичных узлов и контакты аварийного сервиса',
+      apply:w=>{ const c = letterCost(w, 180);
+                 if (campSpend(w, c, 'backup', 'Подготовлен план действий при отключении электричества (−'+money(c)+')',
+                                       'Не хватило денег на резервный план — подготовка отложена'))
+                   campaignRep(w, 2, 'подготовлен план бесперебойной работы теплицы'); }},
+     {label:'Составить бесплатную памятку самому', desc:'без затрат, но без проверки оборудования',
+      apply:w=>{ campMark(w, 'backup', false, 'Составлена базовая памятка на случай отключения', '');
+                 campaignRep(w, 0, 'составлена базовая памятка'); }}
+   ]},
+  {id:'cafeReturn', subj:'«Кафе готово обсудить регулярные закупки» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=1 && w.camp.story && w.camp.story.cafe===true &&
+           w.camp.seen.includes('qualityTalk') && !w.camp.seen.includes('cafeReturn'),
+   body:'Хорошая новость: кафе помнит твою тестовую поставку и готово вернуться к разговору. Им понравилось, что ты не обещал '+
+        'невозможного. Теперь они хотят получать короткий отчёт по каждой партии: дата сбора, вес и состояние продукта. '+
+        'Это несложная дисциплина, но именно она превращает разовую продажу в отношения с покупателем. Если ты уже ввёл '+
+        'контроль качества, переговоры пойдут увереннее; если нет — придётся начать с небольшого объёма.',
+   opts:[
+     {label:'Согласовать регулярные небольшие поставки', desc:'закрепить покупателя без завышенных объёмов',
+      apply:w=>{ campMark(w, 'cafeContract', true, 'Кафе согласовало регулярные небольшие закупки', 'hl');
+                 campaignRep(w, 4, 'закреплён постоянный покупатель'); }},
+     {label:'Оставить сотрудничество разовым', desc:'сохранить гибкость производства',
+      apply:w=>{ campMark(w, 'cafeContract', false, 'С кафе оставлены только разовые поставки', '');
+                 campaignRep(w, 0, 'сохранены разовые поставки без обязательств'); }}
+   ]},
+  {id:'regionalBuyer', subj:'«Тебя рекомендуют соседним магазинам» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=2 && (w.rep||0)>=8 && w.camp.story &&
+           w.camp.story.quality===true && w.camp.story.cafeContract===true && !w.camp.seen.includes('regionalBuyer'),
+   body:'Марина передала твой контакт двум небольшим магазинам. Это уже не случайная удача: кафе подтвердило, что партии '+
+        'приходят вовремя и качество повторяется. Новые покупатели готовы обсуждать регулярные заказы, но сначала хотят '+
+        'увидеть прозрачный учёт. Можно вложиться в журнал партий и согласование графика поставок. Это укрепит доверие, '+
+        'но потребует времени и денег. Или пока расти постепенно, не обещая лишнего.',
+   opts:[
+     {label:'Подготовить учёт и график поставок (−{cost})', cost:100, desc:'закрепить рекомендацию и подготовить рост заказов',
+      apply:w=>{ const c = letterCost(w, 100);
+                 if (campSpend(w, c, 'premiumBuyer', 'Подготовлен учёт партий и график поставок (−'+money(c)+')',
+                                       'Не хватило денег на подготовку новых покупателей'))
+                   campaignRep(w, 4, 'подготовлены документы и график для новых покупателей'); }},
+     {label:'Пока не расширяться', desc:'сохранить текущий объём и качество',
+      apply:w=>{ campMark(w, 'premiumBuyer', false, 'Решено пока не расширять список покупателей', '');
+                 campaignRep(w, 0, 'сохранён управляемый объём поставок'); }}
+   ]},
+  {id:'trustRepair', subj:'«Покупатели ждут объяснений» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=2 && (w.rep||0)<=-3 && !w.camp.seen.includes('trustRepair'),
+   body:'Сергей услышал, что несколько покупателей сомневаются в стабильности поставок. Это поправимо, но молчание только '+
+        'усиливает недоверие. Можно выделить деньги на разбор претензий, замену спорной партии и честное уведомление клиентов. '+
+        'Это не гарантирует мгновенного возврата заказов, зато покажет, что ты отвечаешь за результат. Второй вариант — '+
+        'не тратить деньги сейчас и сосредоточиться на производстве.',
+   opts:[
+     {label:'Разобрать претензии и компенсировать сбои (−{cost})', cost:70, desc:'потратить средства на восстановление доверия',
+      apply:w=>{ const c = letterCost(w, 70);
+                 if (campSpend(w, c, 'trustRepair', 'Разобраны претензии, спорная партия заменена (−'+money(c)+')',
+                                       'Не хватило денег на работу с претензиями покупателей'))
+                   campaignRep(w, 5, 'разобраны претензии и восстановлен контакт с покупателями'); }},
+     {label:'Отложить разбор претензий', desc:'сохранить деньги, но оставить вопросы открытыми',
+      apply:w=>{ campMark(w, 'trustRepair', false, 'Претензии покупателей оставлены без ответа', 'warn');
+                 campaignRep(w, -2, 'претензии покупателей оставлены без ответа'); }}
+   ]},
+  {id:'networkPartner', subj:'«Партнёр предлагает совместную сеть» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=3 && (w.rep||0)>=12 && w.camp.story &&
+           w.camp.story.premiumBuyer===true && !w.camp.seen.includes('networkPartner'),
+   body:'Твои новые покупатели передали контакты региональному дистрибьютору. Он готов объединить графики закупок нескольких '+
+        'магазинов и дать тебе более предсказуемый сбыт. Но партнёр попросит прозрачную отчётность и регулярные объёмы. '+
+        'Можно вложиться в запуск совместной логистики или сохранить независимость. Это решение определит, каким будет '+
+        'масштабирование дальше.',
+   opts:[
+     {label:'Запустить совместную логистику (−{cost})', cost:250, desc:'усилить сбыт и закрепить партнёрство',
+      apply:w=>{ const c = letterCost(w, 250);
+                 if (campSpend(w, c, 'networkPartner', 'Запущена совместная логистика с дистрибьютором (−'+money(c)+')',
+                                       'Не хватило средств на запуск совместной логистики'))
+                   campaignRep(w, 5, 'заключено партнёрство по региональной логистике'); }},
+     {label:'Остаться независимым производителем', desc:'не брать новые обязательства и сохранить контроль',
+      apply:w=>{ campMark(w, 'networkPartner', false, 'Решено сохранить независимость', '');
+                 campaignRep(w, 1, 'сохранена независимость при устойчивых продажах'); }}
+   ]},
+  {id:'supplierCrisis', subj:'«Поставщик задерживает важную партию» — тётя Роза',
+   when:w=>w.camp && w.camp.ch>=3 && (w.rep||0)<=-5 && w.camp.story &&
+           w.camp.story.trustRepair!==true && !w.camp.seen.includes('supplierCrisis'),
+   body:'Поставщик расходников предупредил о задержке. Он не уверен, что сможет отгрузить всё вовремя: за последние месяцы '+
+        'было слишком много срочных изменений и неподтверждённых заявок. Можно оплатить резервную закупку у другого поставщика '+
+        'и восстановить рабочие отношения. Или переждать задержку, рискуя сорвать собственный график.',
+   opts:[
+     {label:'Сделать резервную закупку (−{cost})', cost:160, desc:'снизить риск остановки работ и вернуть доверие поставщика',
+      apply:w=>{ const c = letterCost(w, 160);
+                 if (campSpend(w, c, 'supplierBackup', 'Организована резервная закупка расходников (−'+money(c)+')',
+                                       'Не хватило средств на резервную закупку'))
+                   campaignRep(w, 4, 'организована резервная закупка и согласован график с поставщиком'); }},
+     {label:'Ждать основную поставку', desc:'не тратить деньги, но принять риск задержки',
+      apply:w=>{ campMark(w, 'supplierBackup', false, 'Задержка поставщика оставлена без решения', 'warn');
+                 campaignRep(w, -2, 'задержка поставщика оставлена без решения'); }}
+   ]}
 ];
 
 const MONTHS = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
@@ -531,6 +719,16 @@ function siteNormals(site){
   const r = REGIONS[(site && site.region) || 'uralsib'] || REGIONS.uralsib;
   return {temp:r.temp, sun:r.sun, region:r.name};
 }
+/* Насколько холодна зима в регионе: средняя из декабря, января и февраля по
+   нормам региона. Ниже COLD_WINTER — регион считаем холодным: балкон там без
+   плёнки на рамах и обогревателя не тянет сезон, комплект выдают сразу.      */
+const COLD_WINTER = -4;
+function winterTemp(site){
+  const t = (siteNormals(site || {}).temp) || [];
+  const at = i => (typeof t[i] === 'number' ? t[i] : 0);
+  return (at(11) + at(0) + at(1)) / 3;
+}
+function isColdSite(site){ return winterTemp(site) < COLD_WINTER; }
 /* сегодняшний день года — мир начинается «как за окном» */
 function todayDoy(d){
   const dt = d || new Date();
@@ -931,30 +1129,78 @@ const STAGE_RECIPES = {
     fruit: {name:'Головка',             ec:[1.6,2.2], ph:[5.8,6.2], why:'перед срезом EC не поднимают: иначе горечь и краевой ожог'}
   }
 };
+/* ---------------- Пресеты рецепта ----------------
+   «Ставить по фазе» — это база. Пресет её сдвигает: свой коридор EC/pH и
+   акцент на кальций (против вершинной гнили), азот (лист) или калий (плод).
+   Сдвиги маленькие намеренно: рецепт должен помогать, а не превращать игру
+   в подбор магической цифры. Свой рецепт игрока (w.recipes) задаёт коридор
+   абсолютными числами и живёт рядом со встроенными.                        */
+const RECIPE_PRESETS = [
+  {id:'std',   name:'Стандартный',              ec:[0,0],       ph:[0,0],
+   ca:0, n:0, k:0, why:'универсальный раствор: работает на любой стадии, ничего не вытягивает'},
+  {id:'veg',   name:'Вегетативный (+N)',        ec:[0,0.2],     ph:[0,0],
+   ca:0, n:1, k:0, why:'больше азота — лист и стебель быстрее, но кисть закладывается позже'},
+  {id:'fruit', name:'Плодоношение (+K, +Ca)',   ec:[0.1,0.3],   ph:[0,0],
+   ca:1, n:0, k:1, why:'калий и кальций на налив: плоды плотнее, вершинной гнили меньше'},
+  {id:'cal',   name:'Кальциевый (от гнили)',    ec:[0,0.2],     ph:[-0.2,-0.1],
+   ca:2, n:0, k:0, why:'кальций усваивается при pH ниже 5,8 — выручает на наливе и в жару'},
+  {id:'soft',  name:'Мягкий (рассада, жара)',   ec:[-0.5,-0.3], ph:[0,0],
+   ca:0, n:0, k:0, soft:1, why:'слабый раствор: не засолит субстрат в жару и не обожжёт корни'},
+  {id:'hard',  name:'Интенсивный (свет + CO₂)', ec:[0.3,0.5],   ph:[0,0],
+   ca:0, n:0, k:1, why:'под сильный свет и CO₂ растение съедает больше — коридор EC выше'}
+];
+function recipePreset(w){
+  const id = (w && w.ctrl && w.ctrl.recipe) || 'std';
+  const built = RECIPE_PRESETS.find(r=>r.id===id);
+  if (built) return built;
+  const own = ((w && w.recipes) || []).find(r=>r.id===id);
+  if (own) return {id:own.id, name:own.name, abs:true, ec:own.ec, ph:own.ph,
+                   ca:0, n:0, k:0, own:true,
+                   why:own.note || 'ваш рецепт: коридор EC/pH задан вручную'};
+  return RECIPE_PRESETS[0];
+}
 function cropStage(w){
   const C = CROPS[w.crop];
   const ps = w.plants || [];
   if (!ps.length) return {key:'start', name:'старт'};
   const age = ps.reduce((s,p)=>s+(p.age||0),0)/ps.length;
+  // Фаза не откатывается назад. Раньше налив считался «по живым плодам», и после
+  // уборки (особенно кистевой, когда снимается целая кисть) стадия падала обратно
+  // в вегетацию — рецепт EC/pH прыгал посреди налива. Теперь первое устойчивое
+  // появление плодов запоминается в w.stageFruitReached и фаза остаётся наливом.
   if (C.leafy){
     const head = ps.reduce((s,p)=>s+(p.head||0),0)/ps.length;
-    if (age < 16) return {key:'start', name:'сеянцы'};
-    if (head >= C.headTarget*0.6) return {key:'fruit', name:'головка'};
-    return {key:'veg', name:'лист'};
+    if (age < 16 && !w.stageFruitReached) return {key:'start', name:'сеянцы'};
+    if (age < 24 && !w.stageFruitReached) return {key:'veg', name:'лист'};
+    if (head >= C.headTarget*0.6) w.stageFruitReached = true;
+    return w.stageFruitReached ? {key:'fruit', name:'головка'} : {key:'veg', name:'лист'};
   }
   // стадия по массе плодов, а не по их количеству: завязи есть уже в вегетации,
   // налив начинается, когда плоды реально растут
+  if (age < 14 && !w.stageFruitReached) return {key:'start', name:'рассада'};
+  if (age < 20 && !w.stageFruitReached) return {key:'veg', name:'вегетация'};
   const alive = ps.reduce((a,p)=>a.concat(p.fruits.filter(f=>!f.harvested)), []);
   const mass = alive.reduce((a,f)=>a+(f.mass||0),0);
   const avg = alive.length ? mass/alive.length : 0;
-  if (age < 14) return {key:'start', name:'рассада'};
-  if (alive.length < 3 || avg < C.fruitSink*0.25) return {key:'veg', name:'вегетация'};
-  return {key:'fruit', name:'налив'};
+  if (alive.length >= 3 && avg >= C.fruitSink*0.25) w.stageFruitReached = true;
+  return w.stageFruitReached ? {key:'fruit', name:'налив'} : {key:'veg', name:'вегетация'};
 }
 function stageRecipe(w){
   const st = cropStage(w);
   const R = (STAGE_RECIPES[w.crop] || STAGE_RECIPES.tomato)[st.key] || STAGE_RECIPES.tomato.veg;
-  return Object.assign({stage:st}, R);
+  const P = recipePreset(w);
+  let ec, ph;
+  if (P.abs){                                  // свой рецепт: числа заданы как есть
+    ec = [P.ec[0], P.ec[1]]; ph = [P.ph[0], P.ph[1]];
+  } else {                                     // пресет сдвигает коридор фазы
+    ec = [R.ec[0]+P.ec[0], R.ec[1]+P.ec[1]];
+    ph = [R.ph[0]+P.ph[0], R.ph[1]+P.ph[1]];
+  }
+  ec = [clamp(ec[0],0.8,4.0), clamp(ec[1],1.0,4.2)];
+  ph = [clamp(ph[0],4.8,6.9), clamp(ph[1],4.9,6.9)];
+  if (ec[1] < ec[0]) ec = [ec[1], ec[0]];
+  if (ph[1] < ph[0]) ph = [ph[1], ph[0]];
+  return Object.assign({stage:st, preset:P, baseEc:R.ec, basePh:R.ph}, R, {ec, ph});
 }
 /* Мягкая подгонка питания под фазу. Штраф включается только когда EC ушёл
    далеко от коридора фазы (запас 0,3 мСм/см): «средний» EC 2,4 на наливе —
@@ -980,11 +1226,15 @@ function fertFactors(w){
   if (ec < 1.2) nutri *= lerp(1, lerp(0.55, 1, clamp(ec/1.2,0,1)), S.ecSens);
   if (ec > 3.4) nutri *= lerp(1, clamp(1-(ec-3.4)*0.18, 0.6, 1), S.ecSens);   // засоление
   if (ph < 5.2 || ph > 6.6) nutri *= lerp(1, 0.82, S.ecSens);
-  // Ca-блок: кальций + высокая VPD → вершинная гниль плодов
-  const caDef = clamp((c.recipe!=='fruit' ? 0.2 : 0) + (ec>3.2?0.3:0), 0, 1);
+  // Ca-блок: кальций + высокая VPD → вершинная гниль плодов.
+  // Пресет с акцентом на кальций снижает риск, «мягкий» — не добавляет соли.
+  const P = recipePreset(w);
+  const caDef = clamp(0.2 - 0.1*(P.ca||0) + (ec>3.2?0.3:0), 0, 1);
+  const nF = 1 + 0.03*(P.n||0);                // азотный пресет: лист крупнее
+  const kF = 1 + 0.03*(P.k||0);                // калийный пресет: плод тяжелее
   const fit = stageFit(w, ec, ph);
   nutri *= fit;
-  return {nutri: clamp(nutri,0.35,1.05), caDef, stageFit: fit};
+  return {nutri: clamp(nutri,0.35,1.05), caDef, stageFit: fit, nF, kF};
 }
 
 /* ---------------- Климат теплицы ----------------
@@ -1152,7 +1402,7 @@ function growthTick(w, dtDays, C){
     for (const lf of p.leaves){
       if (lf.dead){ lf.A = 0; continue; }
       lf.age += dtDays;
-      const target = lf.maxA*(0.5+0.5*clamp(lf.relLight,0,1.1));
+      const target = lf.maxA*(0.5+0.5*clamp(lf.relLight,0,1.1))*f.nF;
       lf.area += (target-lf.area)*Math.min(1, dtDays*0.9);
       lf.A = leafAssimilation(lf.Iabs, w.temp, w.co2, lf.age, p.stress, C.vcmax, p.nutri)*pestF*disF;
       pool += lf.A*lf.area*dtDays*86400*30e-6*sysYield;
@@ -1210,7 +1460,7 @@ function growthTick(w, dtDays, C){
       p.pool -= p.pool*0.02;
       for (const x of gr){
         x.mass = Math.min(C.fruitSink*1.02,
-          x.mass + carbonFruit*Math.max(0.15,1-x.mass/C.fruitSink)/sinkSum * (1-0.4*f.caDef*0.2));
+          x.mass + carbonFruit*Math.max(0.15,1-x.mass/C.fruitSink)/sinkSum * (1-0.4*f.caDef*0.2) * f.kF);
       }
       // Кисть зреет целиком: сперва все плоды добирают массу, потом краснеют разом.
       // Иначе спелые плоды появлялись по одному и сбор шёл волнами — по 2–3 штуки,
@@ -1324,6 +1574,7 @@ function harvestAll(w){
     const put = addLot(w, w.crop, kg*w.plantScale, grade);
     if (put && put.lost > 0.5) return {n, kg: kg*w.plantScale, rotKg: rotKg*w.plantScale, storeFull:true};
   }
+  if (n >= 6) logEvent(w, 'crop', `Убрано ${n} шт: ${nf(kg*w.plantScale,1)} кг${rotKg>0.05?' (порченых '+nf(rotKg*w.plantScale,1)+' кг)':''}`, 'hl');
   return {n, kg: kg*w.plantScale, rotKg: rotKg*w.plantScale};
 }
 
@@ -1554,10 +1805,10 @@ function riskTick(w, dtH){
         const eur = Math.round(eq.paid || def.price);
         w.warranty = w.warranty || [];
         w.warranty.push({k, name:def.name, eur, due:w.day + WARRANTY.payDays, day:w.day, age});
-        w.log.unshift({t:'Д'+w.day, m:`Гарантия: ${def.name} (${age} дн с установки) — возврат ${money(eur)} через ${WARRANTY.payDays} дн`, k:'hl'});
+        logEvent(w, 'fail', `Гарантия: ${def.name} (${age} дн с установки) — возврат ${money(eur)} через ${WARRANTY.payDays} дн`, 'hl');
         w.alarmPing = {text:`Гарантийный случай: ${def.name} · ${money(eur)} придут ${fmtDate(w.doy + WARRANTY.payDays)}`};
       } else {
-        w.log.unshift({t:'Д'+w.day, m:`Отказ: ${def.name}. Ремонт ${money(def.repair)} (Магазин → Сервис)`, k:'bad'});
+        logEvent(w, 'fail', `Отказ: ${def.name}. Ремонт ${money(def.repair)} (Магазин → Сервис)`, 'bad');
       }
     }
   }
@@ -1568,7 +1819,7 @@ function riskTick(w, dtH){
       if (w.day >= r.due){
         w.money += r.eur;
         w.revenue += r.eur;              // это возврат, а не выручка, но баланс должен сойтись
-        w.log.unshift({t:'Д'+w.day, m:`Гарантийный возврат: ${r.name} — +${money(r.eur)}`, k:'hl'});
+        logEvent(w, 'money', `Гарантийный возврат: ${r.name} — +${money(r.eur)}`, 'hl');
         w.alarmPing = {text:`Гарантия: ${r.name} — вернули ${money(r.eur)}`};
         w.warranty.splice(i,1);
       }
@@ -1610,7 +1861,7 @@ function riskTick(w, dtH){
   // вредители
   if (!w.pest.active && w.day>12 && rnd(w) < 0.004*dtH*(PROFILES[w.profile].riskF||1)*(w.has.biocontrol?0.4:1)*(w.has.sticky?0.75:1)){
     w.pest.active = true; w.pest.level = 0.12;
-    w.log.unshift({t:'Д'+w.day, m:'Обнаружен паутинный клещ. Нужна обработка (Магазин → Защита)', k:'bad'});
+    logEvent(w, 'fail', 'Обнаружен паутинный клещ. Нужна обработка (Магазин → Защита)', 'bad');
   }
   if (w.pest.active) w.pest.level = clamp(w.pest.level + (w.temp>27?0.010:0.004)*dtH, 0, 1);
 }
@@ -1654,7 +1905,7 @@ function addLot(w, crop, kg, quality){
   }
   if (lost > 0.001){
     w.wh.wasteKg += lost; w.wh.wasteEur += lost*CROPS[crop].price*w.profilePriceF;
-    w.log.unshift({t:'Д'+w.day, m:`Склад полон: ${Math.round(lost)} кг осталось на грядке`, k:'bad'});
+    logEvent(w, 'fail', `Склад полон: ${Math.round(lost)} кг осталось на грядке`, 'bad');
   }
   return {put, lost};
 }
@@ -1727,7 +1978,7 @@ function whRot(w){
   w.wh.lots = keep;
   if (lost > 0.5){
     w.wh.wasteKg += lost; w.wh.wasteEur += eur;
-    w.log.unshift({t:'Д'+w.day, m:`Порча на складе: −${Math.round(lost)} кг (${money(Math.round(eur))})`, k:'warn'});
+    logEvent(w, 'fail', `Порча на складе: −${Math.round(lost)} кг (${money(Math.round(eur))})`, 'warn');
   }
   return {lost, eur};
 }
@@ -1772,7 +2023,7 @@ function sellHarvest(w, crop, kgWant){
   if (kg <= 0.05) return {kg:0, eur:0, ok:false};
   w.money += eur; w.revenue += eur; w.soldKg = (w.soldKg||0) + kg; w.soldEur = (w.soldEur||0) + eur;
   w.cost.labor += CFG.laborHour*0.03; w.money -= CFG.laborHour*0.03;
-  w.log.unshift({t:'Д'+w.day, m:`Продано ${Math.round(kg)} кг по ${money2(priceToday(w,crop))}/кг: +${money(Math.round(eur))}`, k:'hl'});
+  logEvent(w, 'money', `Продано ${Math.round(kg)} кг по ${money2(priceToday(w,crop))}/кг: +${money(Math.round(eur))}`, 'hl');
   return {kg, eur, ok:true};
 }
 
@@ -1798,9 +2049,9 @@ function deliverContract(w, id){
   let bonus = 0;
   if (ct.leftKg <= 0.5){
     ct.done = true; bonus = ct.bonus; w.money += bonus; w.revenue += bonus;
-    w.log.unshift({t:'Д'+w.day, m:`Контракт «${ct.label}» выполнен: +${money(Math.round(bonus))}`, k:'hl'});
+    logEvent(w, 'money', `Контракт «${ct.label}» выполнен: +${money(Math.round(bonus))}`, 'hl');
   } else {
-    w.log.unshift({t:'Д'+w.day, m:`Поставка по контракту: ${Math.round(take)} кг (+${money(Math.round(eur))})`, k:''});
+    logEvent(w, 'money', `Поставка по контракту: ${Math.round(take)} кг (+${money(Math.round(eur))})`, '');
   }
   return {ok:true, kg:take, eur, bonus};
 }
@@ -1811,7 +2062,7 @@ function addSection(w){
   const cost = whSectionCost(w);
   if (w.money < cost) return {ok:false, msg:'Недостаточно средств'};
   w.money -= cost; w.cost.upgrade += cost; w.wh.sections++;
-  w.log.unshift({t:'Д'+w.day, m:`Склад расширен: ${w.wh.sections} секций (−${money(cost)})`, k:'hl'});
+  logEvent(w, 'money', `Склад расширен: ${w.wh.sections} секций (−${money(cost)})`, 'hl');
   return {ok:true, cost};
 }
 function whSectionCost(w){
@@ -1845,7 +2096,7 @@ function moveChapter(w, idx, free){
   const kit = { balcony:{fertKg:10,co2Kg:0,waterM3:15,seeds:80},
                 room:{fertKg:12,co2Kg:0,waterM3:20,seeds:120},
                 farm:{fertKg:120,co2Kg:140,waterM3:100,seeds:400},
-                hobby:{fertKg:20,co2Kg:60,waterM3:40,seeds:200},
+                hobby:{fertKg:6,co2Kg:12,waterM3:8,seeds:60},
                 agro:{fertKg:60,co2Kg:300,waterM3:150,seeds:900} }[P.id] || {fertKg:10,co2Kg:0,waterM3:15,seeds:80};
   for (const k in kit) w.stock[k] = Math.max(w.stock[k]||0, kit[k]);
   if (P.id === 'farm'){ w.has.screen = true; w.ctrl.screenOn = true; w.upg.reliability = true; }
@@ -1855,12 +2106,15 @@ function moveChapter(w, idx, free){
   w.disease = 0; w.stress = 0; w.ctrl.lampEnabled = false;
   w.camp.ch = idx;
   w.camp.seen.push('ch'+idx);
-  w.log.unshift({t:'Д'+w.day, m:`Переезд: ${ch.name}. ${ch.note}`, k:'hl'});
+  logEvent(w, 'task', `Переезд: ${ch.name}. ${ch.note}`, 'hl');
   return true;
 }
 function pushMail(w, id){
   const m = MAILBOX.find(x=>x.id===id); if (!m || w.mail.some(x=>x.id===id)) return false;
-  w.mail.unshift({id, subj:m.subj, body:m.body, opts:m.opts.map(o=>({label:o.label, desc:o.desc})), read:false});
+  w.mail.unshift({id, subj:m.subj, body:m.body,
+    // {cost} в заголовке считается по текущей главе — письмо может догнать игрока позже
+    opts:m.opts.map(o=>({label:String(o.label).replace('{cost}', o.cost ? money(letterCost(w, o.cost)) : ''),
+                         desc:o.desc})), read:false});
   return true;
 }
 function answerMail(w, id, optIdx){
@@ -1870,10 +2124,59 @@ function answerMail(w, id, optIdx){
   o.apply && o.apply(w);
   mm.read = true; mm.answered = optIdx; mm.result = o.label;
   w.camp.seen.push(id);
+  // решённое письмо не исчезает: оно уходит в архив кампании, чтобы его можно было
+  // перечитать. Архив — история, а не ход: повторно ответить из него нельзя.
+  if (!w.camp.archive) w.camp.archive = [];
+  if (!w.camp.archive.some(a=>a.id===id))
+    w.camp.archive.push({id, opt: optIdx,
+      result: (mm.opts && mm.opts[optIdx] && mm.opts[optIdx].label) || o.label, day: w.day|0});
   w.mail = w.mail.filter(x=>x.answered===undefined);
   return true;
 }
 function chapterSales(w){ return Math.max(0, (w.soldEur||0) - ((w.camp&&w.camp.soldBase)||0)); }
+
+/* Репутация внутри сезона: меняется решением в письме, не только при закрытии
+   сезона. Держим её в тех же рамках, что и сезонный пересчёт (±40), а множитель
+   цены — в пределах +6 %, иначе одно письмо двигает рынок сильнее урожая.      */
+const REP_MAX = 40, REP_F_CAP = 0.06;
+const CAMP_STORY_KEYS = ['cafe','quality','backup','cafeContract','premiumBuyer','trustRepair',
+                         'networkPartner','supplierBackup','firstCustomer','roomSupplier','greenhouseOrder'];
+function campaignRep(w, delta, reason){
+  if (!w || !w.camp) return 0;
+  const before = Number.isFinite(w.rep) ? w.rep : 0;
+  w.rep = clamp(before + (Number(delta) || 0), -REP_MAX, REP_MAX);
+  w.repF = 1 + clamp((w.rep || 0) * 0.0015, -REP_F_CAP, REP_F_CAP);
+  const d = Math.round((w.rep - before) * 10) / 10;
+  if (reason && d) logEvent(w, 'camp', 'Репутация ' + (d > 0 ? '+' : '') + d + ': ' + reason, d > 0 ? 'hl' : 'warn');
+  return d;
+}
+/* Трата по решению из письма: одна проверка «хватает ли денег» на все ветки.
+   Флаг в camp.story ставится только если деньги реально списаны — иначе
+   условие следующего письма не сработает на пустом месте.                    */
+function campSpend(w, euros, flagKey, okMsg, warnMsg){
+  if (!w.camp.story) w.camp.story = {};
+  if (!(w.money >= euros)){
+    w.camp.story[flagKey] = false;
+    logEvent(w, 'money', warnMsg, 'warn');
+    return false;
+  }
+  w.money -= euros;
+  w.camp.story[flagKey] = true;
+  if (okMsg) logEvent(w, 'money', okMsg, 'hl');
+  return true;
+}
+/* Цена выбора в письме растёт вместе с главой: 45 € на балконе и 45 € в «Сети»
+   с целью 12 000 € — это разные деньги. Масштаб по главам, округление до 5 €. */
+const LETTER_COST_SCALE = [1, 2, 3, 4];
+function letterCost(w, base){
+  const ch = clamp((w && w.camp && w.camp.ch) || 0, 0, LETTER_COST_SCALE.length - 1);
+  return Math.round(base * LETTER_COST_SCALE[ch] / 5) * 5;
+}
+function campMark(w, key, value, msg, kind){
+  if (!w.camp.story) w.camp.story = {};
+  w.camp.story[key] = value;
+  if (msg) logEvent(w, 'camp', msg, kind || '');
+}
 
 function campaignTick(w){
   if (!w.camp) return;
@@ -1885,7 +2188,7 @@ function campaignTick(w){
   // балкон/комната: если денег мало и день прошёл — мягкая подсказка
   if (w.camp.ch===0 && w.day>=20 && !w.camp.seen.includes('remind') && w.money < 300){
     w.camp.seen.push('remind');
-    w.log.unshift({t:'Д'+w.day, m:'Тётя Роза: «Продай урожай со склада, деньги на балконе не растут»', k:'warn'});
+    logEvent(w, 'task', 'Тётя Роза: «Продай урожай со склада, деньги на балконе не растут»', 'warn');
   }
 }
 
@@ -1931,7 +2234,7 @@ function checkContracts(w){
     if (w.day > ct.deadline){
       w.money -= ct.penalty; w.cost.penalty += ct.penalty;
       ct.done = true; ct.failed = true;
-      w.log.unshift({t:'Д'+w.day, m:`Контракт «${ct.label}» сорван: штраф −${money(ct.penalty)}`, k:'bad'});
+      logEvent(w, 'fail', `Контракт «${ct.label}» сорван: штраф −${money(ct.penalty)}`, 'bad');
     }
   }
 }
@@ -1972,7 +2275,7 @@ function missionsTick(w){
   if (ok){
     w.missionIdx++;
     if (m.reward>0){ w.money += m.reward; w.revenue += m.reward; w.rewardSum = (w.rewardSum||0) + m.reward; }
-    w.log.unshift({t:'Д'+w.day, m:`Задание выполнено: ${m.text} (+${money(m.reward)})`, k:'hl'});
+    logEvent(w, 'task', `Задание выполнено: ${m.text} (+${money(m.reward)})`, 'hl');
     w.missionsDone++;
   }
 }
@@ -1995,7 +2298,7 @@ function makeWorld(opts){
   const w = {
     seed, rngState: seed, profile: P.id, crop: C.id,
     weather: opts.weather||'normal', cloudBias: opts.weather==='cloudy'?0.22:0, tempBias: opts.weather==='hot'?2.5:0,
-    profilePriceF: P.priceF*D.priceF, diffPriceF: D.priceF, area,
+    profilePriceF: P.priceF*D.priceF, diffPriceF: D.priceF, diffShop: D.shopF || 1, area,
     diffId: D.id, diffFixed: D.fixedF, diffFail: D.failF, diffDrift: D.driftF, diffEvent: D.eventF,
     plantScale: 1, day:1, hour:6, doy:startDoy, startDoy, site, over:false, seasonDays: opts.campaign ? 210 : CFG.seasonDays,
     money: P.start, startMoney: P.start, loan: 0, loanRate: 0.06,
@@ -2014,13 +2317,15 @@ function makeWorld(opts){
       alarmOn: false, alarmFrom: 6, alarmTo: 20,
       ecSet: 2.4, phSet: 5.8, recipe: 'std'
     },
+    // авторские рецепты игрока: [{id,name,ec:[lo,hi],ph:[lo,hi],note}] — ездят в сохранении
+    recipes: [],
     // клaпан CO₂ есть только там, где он физически стоит: на балконе и в комнате
     // его нет (в кампании он появляется вместе с теплицей), иначе игрок получал
     // «отказ клапана CO₂» на 4 м², где никакого клапана не покупали
     has: { led:false, lampBase:true, screen:false, shade:false,
            windowFilm:false, heatBoost:false, strip2:false, panel:false,
            co2: opts.campaign ? false : (P.id!=='balcony' && P.id!=='room'),
-           dosing:false, secondSensor:false,
+           dosing:false, secondSensor:false, autoTimer:false,
            service:false, insurance:false, weatherSrv:false, biocontrol:false },
     upg: { ledBoost:false, reliability:false, laborF:1, autoBuy:false, worker:false },
     // гарантия: since — день установки (для стартового оборудования — 1-й день),
@@ -2033,6 +2338,7 @@ function makeWorld(opts){
     // лёгкая сложность: на балконе утеплитель и обогреватель уже стоят —
     // новичку не нужно на первой же холодной ночи искать, чем закрыть рамы
     startKit: [],                 // что уже стоит «с коробки» (лёгкая сложность на балконе)
+    stageFruitReached: false,     // фаза налива пройдена: назад в вегетацию не откатываемся
     warranty: [],                 // {k, name, eur, due, day} — возвраты в пути
     stock: { fertKg: 120*(P.area/400), co2Kg: 140*(P.area/400), waterM3: 100*(P.area/400), seeds: 400*(P.area/400) },
     // склад: секции, партии урожая, потери
@@ -2040,7 +2346,7 @@ function makeWorld(opts){
     // рынок: множитель цены по культурам, история для графика
     market: { mult: { tomato:1, cherry:1, cucumber:1, lettuce:1 }, hist: { tomato:[], cherry:[], cucumber:[], lettuce:[] } },
     // кампания
-    camp: opts.campaign ? { ch:0, seen:[], wait:0, soldBase:0 } : null,
+    camp: opts.campaign ? { ch:0, seen:[], wait:0, soldBase:0, story:{} } : null,
     // сеть филиалов (появляется в 4-й главе кампании, доступна и дальше)
     net: { houses: [], cum:{gross:0, opex:0}, netDay:0, won:false },
     // система выращивания: грунт по умолчанию
@@ -2052,7 +2358,8 @@ function makeWorld(opts){
     assimDay:0, bio:0, energyKWh:0, profitDay:0, useCo2Kg:0,
     out: {temp:12, ppfd:0, rh:78, el:0, az:90, sun:{x:0,y:0.2,z:1}},
     light: {meanLeaf:0, canopyLAI:0, lampOn:false, stripOn:false, outside:0, directIn:0, diffuseIn:0, sun:{x:0,y:0.2,z:1}},
-    log: [], history: [], cloudToday: 0.25,
+    log: [], logUnread: 0, logGate: {}, stageLast: null, stageLastName: '', soilDryDay: 0,
+    history: [], cloudToday: 0.25,
     useWaterM3: 0, useFertKg: 0,
     // свет за сутки: DLI накапливается каждый шаг, вечером уходит в историю
     dliAcc: 0, dliLampAcc: 0, lampHoursDay: 0, dliYest: 0, dliLampYest: 0, lampHoursYest: 0,
@@ -2084,11 +2391,16 @@ function makeWorld(opts){
   }
   // Лёгкая сложность: балкон сразу оборудован — утеплитель на рамах и обогреватель
   // уже стоят. Новичок не тратит первые деньги на то, без чего сезон не начать.
-  if (P.id === 'balcony' && D.id === 'easy' && !opts.campaign){
+  // Холодный регион — то же самое на любой сложности и в кампании: при зиме ниже
+  // −4 °C балкон без плёнки и обогревателя просто не переживёт сезон.
+  const cold = isColdSite(site);
+  if (P.id === 'balcony' && (D.id === 'easy' || cold)){
     w.has.windowFilm = true;
     w.has.heatBoost = true;
     w.startKit = ['windowFilm','heaterMini'];
-    w.log.unshift({t:'Д'+w.day, m:'Балкон уже утеплён: плёнка на рамах и обогреватель 0,6 кВт стоят с первого дня', k:'hl'});
+    logEvent(w, 'task', (cold && D.id !== 'easy')
+      ? `Холодный регион (${site.name}): плёнка на рамах и обогреватель 0,6 кВт стоят с первого дня`
+      : 'Балкон уже утеплён: плёнка на рамах и обогреватель 0,6 кВт стоят с первого дня', 'hl');
   }
   if (opts.realWeather) applyWeatherTable(w, opts.realWeather.rows || opts.realWeather,
                                           {source:(opts.realWeather.source||'open-meteo')});
@@ -2136,6 +2448,9 @@ function autoAllowed(w, id){
   const k = autoKey(id);
   if (!k || !w) return false;
   if (autoChapter(w) < k.ch) return false;
+  // расписание — это оборудование, а не подарок за главу: таймеры включаются
+  // только при купленном контроллере (в свободном сезоне он тоже нужен)
+  if (!w.has || !w.has.autoTimer) return false;
   if (id === 'lamp')  return hasLight(w);
   if (id === 'water') return w.sys === 'soil' || w.sys === 'coco';   // в гидропонике раствор и так циркулирует
   if (id === 'co2')   return !!w.has.co2;
@@ -2146,6 +2461,7 @@ function autoWhy(w, id){
   const k = autoKey(id);
   if (!k) return 'нет такого таймера';
   if (autoChapter(w) < k.ch) return 'откроется в главе ' + (k.ch+1);
+  if (!w.has || !w.has.autoTimer) return 'нужен контроллер таймеров (магазин, глава «' + (CHAPTERS[1]?CHAPTERS[1].name:'Комната') + '»)';
   if (id === 'lamp'  && !hasLight(w)) return 'сначала купите лампу';
   if (id === 'water' && !(w.sys==='soil'||w.sys==='coco')) return 'в этой системе раствор и так в обороте';
   if (id === 'co2'   && !w.has.co2) return 'нужен клапан CO₂';
@@ -2175,7 +2491,7 @@ function setAuto(w, id, on){
   w.auto[id].on = !!on;
   // полная автоматизация забирает ручки себе: отдельные таймеры больше не спорят
   if (id === 'full' && on){ w.auto.lamp.on = true; w.auto.water.on = true; w.auto.co2.on = !!w.has.co2; }
-  w.log.unshift({t:'Д'+w.day, m:(on?'Включено: ':'Выключено: ')+k.name.toLowerCase(), k:''});
+  logEvent(w, 'cli', (on?'Включено: ':'Выключено: ')+k.name.toLowerCase(), '');
   return {ok:true, msg:k.name+': '+(on?'включено':'выключено')};
 }
 function setAutoTime(w, id, field, value){
@@ -2199,7 +2515,7 @@ function autoTick(w, dtH){
     const want = inWindow(h, A.lamp.from, A.lamp.to);
     if (want !== !!w.ctrl.lampEnabled){
       w.ctrl.lampEnabled = want;
-      w.log.unshift({t:'Д'+w.day, m:'Таймер света: '+(want?'лампа включена':'лампа выключена'), k:''});
+      logEvent(w, 'cli', 'Таймер света: '+(want?'лампа включена':'лампа выключена'), '');
     }
   }
 
@@ -2211,7 +2527,7 @@ function autoTick(w, dtH){
         w.autoWateredTodayL = (w.autoWateredTodayL||0) + r.litres;
         if (!w._autoWaterLogDay || w._autoWaterLogDay !== w.day){
           w._autoWaterLogDay = w.day;
-          w.log.unshift({t:'Д'+w.day, m:'Таймер полива: '+r.litres+' л, влага '+Math.round(w.moist)+'%', k:''});
+          logEvent(w, 'cli', 'Таймер полива: '+r.litres+' л, влага '+Math.round(w.moist)+'%', '');
         }
       }
     }
@@ -2227,7 +2543,7 @@ function autoTick(w, dtH){
     const wantLamp = lowLight && h >= 4 && h < 22;
     if (wantLamp !== !!w.ctrl.lampEnabled){
       w.ctrl.lampEnabled = wantLamp;
-      w.log.unshift({t:'Д'+w.day, m:'Автоматика: досветка '+(wantLamp?'включена (крона ловит мало света)':'выключена'), k:''});
+      logEvent(w, 'cli', 'Автоматика: досветка '+(wantLamp?'включена (крона ловит мало света)':'выключена'), '');
     }
     // влага — круглосуточно по датчику
     const target = (A.water.target||55);
@@ -2274,6 +2590,7 @@ function soilTick(w, dtH){
   if (m < SOIL.dry){
     ws = clamp((SOIL.dry - m)/Math.max(1, SOIL.dry - SOIL.wilt), 0, 1);
     w.soilDryHours = (w.soilDryHours||0) + dtH;
+    w.soilDryDay = (w.soilDryDay||0) + dtH;
   } else {
     w.soilDryHours = 0;
     if (m > SOIL.wet) ws = clamp((m - SOIL.wet)/(100 - SOIL.wet), 0, 1)*0.5;
@@ -2358,7 +2675,7 @@ function utilBill(w, kind){
   u.bills.push(bill);
   if (u.bills.length > 24) u.bills = u.bills.slice(-24);
   u.billedEur += bill.eur;
-  w.log.unshift({t:'Д'+w.day, m:`Счёт за свет и тепло: ${moneyS(bill.eur)} (${Math.round(kwh)} кВт·ч). Оплатить — в «Экономике»`, k:'bad'});
+  logEvent(w, 'money', `Счёт за свет и тепло: ${moneyS(bill.eur)} (${Math.round(kwh)} кВт·ч). Оплатить — в «Экономике»`, 'bad');
   return bill;
 }
 /* сутки прошли: счета стареют, капают пени, на четвёртом квартале приходит суд */
@@ -2380,13 +2697,13 @@ function utilTickDay(w){
       u.bills.push({day:w.day, doy:w.doy, kwh:0, eur:+fine.toFixed(2), penalty:0, paid:false,
                     court:true, ageDays:0, kind:'судебные издержки'});
       w.cost.penalty += fine;
-      w.log.unshift({t:'Д'+w.day, m:`Суд за неуплату: счёт висит ${Math.round(b.ageDays/90)} кв. Судебные издержки ${moneyS(fine)}`, k:'bad'});
+      logEvent(w, 'fail', `Суд за неуплату: счёт висит ${Math.round(b.ageDays/90)} кв. Судебные издержки ${moneyS(fine)}`, 'bad');
     }
     // банкротство: восемь кварталов
     if (b.ageDays >= UTIL.bankruptAfterDays && !u.bankrupt){
       u.bankrupt = true;
       w.over = true;
-      w.log.unshift({t:'Д'+w.day, m:`Банкротство: долг за свет и тепло не платили ${Math.round(b.ageDays/90)} кв.`, k:'bad'});
+      logEvent(w, 'fail', `Банкротство: долг за свет и тепло не платили ${Math.round(b.ageDays/90)} кв.`, 'bad');
     }
   }
   if (penaltyToday > 0){
@@ -2405,7 +2722,7 @@ function payUtil(w){
   u.paidEur += debt;
   u.penaltyEur = 0;
   for (const b of u.bills) if (!b.paid){ b.paid = true; b.paidDay = w.day; }
-  w.log.unshift({t:'Д'+w.day, m:`Свет и тепло оплачены: ${moneyS(debt)}`, k:'hl'});
+  logEvent(w, 'money', `Свет и тепло оплачены: ${moneyS(debt)}`, 'hl');
   return {ok:true, msg:`Оплачено ${moneyS(debt)}`};
 }
 /* распродажа при банкротстве: деньги + половина склада + треть вложений в оборудование */
@@ -2413,6 +2730,37 @@ function bankruptSalvage(w){
   const stock = ((w.wh && w.wh.lots) || []).reduce((s,l)=> s + l.kg*priceToday(w, l.crop), 0);
   const gear = (w.cost && w.cost.upgrade || 0)*0.3;
   return Math.max(0, Math.round(Math.max(0, w.money) + stock*0.5 + gear));
+}
+
+function journalDay(w){
+  const c = w.ctrl || {};
+  const tMax = w.tempMax, tMin = w.tempMin, rhMax = w.rhMaxDay;
+  const ventSet = c.ventSet === undefined ? 24 : c.ventSet;
+  const heatSet = c.heatSet === undefined ? 18 : c.heatSet;
+  if (tMax !== undefined && tMax > ventSet + 4 && logGate(w, 'heat', 7)){
+    logEvent(w, 'cli', `Пик температуры ${nf(tMax,1)} °C — на ${nf(tMax-ventSet,1)} °C выше уставки вентиляции ${nf(ventSet,1)} °C`, 'bad');
+  } else if (tMin !== undefined && tMin < heatSet - 1.5 && logGate(w, 'cold', 7)){
+    logEvent(w, 'cli', `Ночью ${nf(tMin,1)} °C — обогрев не дотянул до ${nf(heatSet,1)} °C`, 'warn');
+  }
+  if (rhMax !== undefined && rhMax > 92 && logGate(w, 'rh', 7))
+    logEvent(w, 'cli', `Влажность доходила до ${Math.round(rhMax)}% — риск конденсата на листе`, 'warn');
+  // soilDryHours — сколько длится текущая засуха (может быть тысячи часов),
+  // в журнал идёт счётчик за прошедшие сутки
+  const dryH = w.soilDryDay || 0;
+  if (dryH >= 8 && logGate(w, 'dry', 7))
+    logEvent(w, 'cli', `Субстрат был сухим ${nf(dryH,0)} ч за сутки — корни недоедали`, 'bad');
+  if ((w.dayHarvestKg || 0) >= 0.5)
+    logEvent(w, 'crop', `Собрано за сутки ${nf(w.dayHarvestKg,1)} кг`, 'hl');
+  // фаза: смена запоминается, чтобы рецепт EC/pH не менялся молча
+  let st = null;
+  try { st = cropStage(w); } catch(e){ st = null; }
+  if (st && st.key && w.stageLast && st.key !== w.stageLast){
+    const R = stageRecipe(w);
+    // название берём из cropStage: у салата фазы «сеянцы/лист/головка», а не «рассада/налив»
+    logEvent(w, 'task', `Фаза: ${w.stageLastName || st.name} → ${st.name}. ` +
+      `Коридор EC ${nf(R.ec[0],2)}–${nf(R.ec[1],2)}, pH ${nf(R.ph[0],1)}–${nf(R.ph[1],1)}`, 'hl');
+  }
+  if (st && st.key){ w.stageLast = st.key; w.stageLastName = st.name; }
 }
 
 function newDay(w){
@@ -2430,7 +2778,7 @@ function newDay(w){
     w.cost.loan += interest;
     w.debtDays = (w.debtDays||0)+1;
     if (!w._debtAlertDay || w._debtAlertDay < w.day-1){
-      w.log.unshift({t:'Д'+w.day, m:`Долг ${moneyS(-w.money)}: проценты ${moneyS(interest)} в сутки — продайте урожай или уберите расходы`, k:'bad'});
+      logEvent(w, 'fail', `Долг ${moneyS(-w.money)}: проценты ${moneyS(interest)} в сутки — продайте урожай или уберите расходы`, 'bad');
       w._debtAlertDay = w.day;
     }
   } else { w.debtDays = 0; }
@@ -2459,7 +2807,12 @@ function newDay(w){
     waterM3: w.useWaterM3||0, fertKg: w.useFertKg||0,
     co2Kg: w.useCo2Kg||0, costBreak: cb, rewardDay, lampOn: !!w.ctrl.lampEnabled
   });
+  /* Итоги суток — в журнал. Строки появляются только когда было что-то заметное:
+     перегрев, недогрев, духота, сушь, сбор урожая, смена фазы. Иначе журнал
+     превращается в ленту «всё хорошо» и его перестают читать.                  */
+  journalDay(w);
   w.assimDay = 0; w.dayHarvestKg = 0; w.energyKWh = 0; w.useWaterM3 = 0; w.useFertKg = 0; w.useCo2Kg = 0;
+  w.soilDryDay = 0;
   w.dliAcc = 0; w.dliLampAcc = 0; w.lampHoursDay = 0; w.photoHoursDay = 0;
   w.tempMin = undefined; w.tempMax = undefined; w.rhMaxDay = undefined;
   for (const p of w.plants){
@@ -2506,16 +2859,25 @@ function newDay(w){
   // автосбор/автообрезка при найме работника
   if (w.upg.worker){
     const r = harvestAll(w);
-    if (r.n) w.log.unshift({t:'Д'+w.day, m:`Работник собрал ${r.n} шт (+${Math.round(r.kg)} кг)`, k:'hl'});
+    if (r.n) logEvent(w, 'crop', `Работник собрал ${r.n} шт (+${Math.round(r.kg)} кг)`, 'hl');
     pruneLower(w, 1);
   }
-  w.log.unshift({t:'Д'+w.day, m:`${fmtDate(w.doy)} · прибыль за сутки ${profit>=0?'+':''}${money(Math.round(profit))}`, k:profit>=0?'hl':''});
-  if (w.log.length>60) w.log.length = 60;
+  logEvent(w, 'money', `${fmtDate(w.doy)} · прибыль за сутки ${profit>=0?'+':''}${money(Math.round(profit))}`, profit>=0?'hl':'');
+  // потолок держит logEvent (LOG_MAX); здесь раньше стояло 60 — история журнала
+  // обрывалась на первой неделе, и смена фазы из него пропадала
 }
 
 /* ---------------- Магазин: покупки ---------------- */
 // noScale — приборы с фиксированной ценой (термометр, ИБП, ловушки), не зависят от площади
 function upgradeCost(w, base, noScale){ return Math.round(base*(noScale?1:PROFILES[w.profile].upgF)); }
+/* Сложность двигает не только доходы, но и цены магазина: на лёгкой техника
+   дешевле на 20 %, на жёсткой дороже на 10 %. Одна точка правды на покупку,
+   на карточку в магазине и на подсказку в шапке — иначе цифры разъезжаются. */
+function shopPriceFactor(w){ return (w && Number.isFinite(w.diffShop)) ? w.diffShop : 1; }
+function shopItemCost(w, it){
+  const raw = it.price ? it.price(w) : upgradeCost(w, it.base, it.noScale);
+  return Math.max(0, Math.round(raw * shopPriceFactor(w)));
+}
 
 const SHOP_ITEMS = () => ([
   {group:'Бюджетный старт (реальные цены)', items:[
@@ -2558,6 +2920,9 @@ const SHOP_ITEMS = () => ([
     {id:'film', name:'Плёнка-экран (дешевле термоэкрана)', base:520,
      desc:'−32% теплопотерь ночью (термоэкран даёт −55%)',
      buy:w=>{ w.has.film = true; }},
+    {id:'autoTimer', noScale:true, ch:1, name:'Контроллер таймеров', base:320,
+     desc:'расписание досветки, полива и CO₂: без него всё включается руками',
+     buy:w=>{ w.has.autoTimer = true; }},
     {id:'climatePC', noScale:true, name:'Климат-контроллер с логами', base:690,
      desc:'точнее держит T и RH: меньше колебаний и стресса',
      buy:w=>{ w.has.climatePC = true; }}
@@ -2670,14 +3035,14 @@ function buyItem(w, id){
       }
       w.money -= total; w.cost.repair += total;
       const rest = broken.length - fixed.length;
-      w.log.unshift({t:'Д'+w.day, m:`Ремонт: ${fixed.join(', ')} — ${money(total)}` + (rest?` (осталось сломано: ${rest})`:''), k:'hl'});
+      logEvent(w, 'fail', `Ремонт: ${fixed.join(', ')} — ${money(total)}` + (rest?` (осталось сломано: ${rest})`:''), 'hl');
       return {ok:true, msg:`Ремонт: ${fixed.join(', ')} — ${money(total)}` + (rest?`. Не хватило на остальное: ${rest}`:'')};
     }
     if (it.id === 'whSection'){
       const r = addSection(w);
       return r.ok ? {ok:true, msg:`Склад: ${w.wh.sections} секций (−${money(r.cost)})`} : {ok:false, msg:r.msg};
     }
-    const cost = it.price ? it.price(w) : upgradeCost(w, it.base, it.noScale);
+    const cost = shopItemCost(w, it);
     if (w.money < cost) return {ok:false, msg:'Недостаточно средств'};
     // место на складе: расходники не бесконечны
     if (it.bulk){
@@ -2703,7 +3068,7 @@ function buyItem(w, id){
     }
     if (!it.dynamic) w.cost.upgrade += cost;
     else if (it.bucket) w.cost[it.bucket] += cost;
-    w.log.unshift({t:'Д'+w.day, m:`Покупка: ${it.name} (−${money(cost)})`, k:''});
+    logEvent(w, 'money', `Покупка: ${it.name} (−${money(cost)})`, '');
     return {ok:true, msg:it.name+' куплено'};
   }
   return {ok:false, msg:'Не найдено'};
@@ -2754,12 +3119,108 @@ function rebuildGraph(w){
   return w;
 }
 
+/* ---------------- безопасная загрузка сейва ----------------
+   Файл сохранения приходит откуда угодно: с форума, из чата, от «друга с
+   миллионом на балансе». Поэтому на входе мы не верим, а чистим:
+   * строки — без угловых скобок (в данных игры разметки нет, а в innerHTML
+     она мгновенно превращается в теги; раньше это давало XSS через сейв);
+   * объекты — без __proto__/constructor/prototype (загрязнение прототипа);
+   * массивы — с потолком длины, числа — конечные и в пределах ±1e9;
+   * структура проверяется: неизвестная культура/профиль/глава — отказ с
+     понятным текстом, а не «Cannot read properties of undefined».          */
+const SAVE_MAX_BYTES = 8*1024*1024;   // больше — это уже не сейв
+const SAVE_ARR_MAX   = 5000;          // потолок массива ещё до проверки полей
+const SAVE_NUM_MAX   = 1e9;
+function saveClean(v, depth){
+  if (depth > 12) return null;
+  if (typeof v === 'string') return v.replace(/[<>]/g, '');
+  // не-число (NaN/Infinity) считаем отсутствующим полем: миграция подставит норму
+  if (typeof v === 'number') return isFinite(v) ? clamp(v, -SAVE_NUM_MAX, SAVE_NUM_MAX) : undefined;
+  if (Array.isArray(v)) return v.slice(0, SAVE_ARR_MAX).map(x=>saveClean(x, depth+1));
+  if (v && typeof v === 'object'){
+    const out = {};
+    for (const k of Object.keys(v)){
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = saveClean(v[k], depth+1);
+    }
+    return out;
+  }
+  return v;
+}
+function saveNum(v, def, min, max){
+  // null/пустая строка/булево — это «поля нет», а не «ноль»: иначе битый
+  // файл молча ставит уставку в минимум диапазона
+  if (v === null || v === undefined || v === '' || typeof v === 'boolean') return def;
+  const n = Number(v);
+  return isFinite(n) ? clamp(n, min, max) : def;
+}
+function saveCheck(w){
+  if (!w || typeof w !== 'object') throw new Error('в файле нет мира');
+  if (!CROPS[w.crop]) throw new Error('неизвестная культура «'+String(w.crop).slice(0,24)+'»');
+  if (!PROFILES[w.profile]) throw new Error('неизвестный профиль «'+String(w.profile).slice(0,24)+'»');
+  if (w.diffId !== undefined && !DIFFICULTY[w.diffId]) throw new Error('неизвестная сложность');
+  if (w.plants !== undefined && !Array.isArray(w.plants)) throw new Error('список растений повреждён');
+  if (w.history !== undefined && !Array.isArray(w.history)) throw new Error('история сезона повреждена');
+  if (w.camp !== undefined && w.camp !== null){
+    if (typeof w.camp !== 'object') throw new Error('глава кампании повреждена');
+    w.camp.ch = Math.round(saveNum(w.camp.ch, 0, 0, CHAPTERS.length - 1));
+    if (w.camp.seen !== undefined && !Array.isArray(w.camp.seen)) w.camp.seen = [];
+    // ветки событий: чужие ключи из файла не тащим, значения — только true/false
+    if (w.camp.story !== undefined){
+      if (!w.camp.story || typeof w.camp.story !== 'object' || Array.isArray(w.camp.story)) w.camp.story = {};
+      else {
+        const st = {};
+        for (const k of CAMP_STORY_KEYS) if (typeof w.camp.story[k] === 'boolean') st[k] = w.camp.story[k];
+        w.camp.story = st;
+      }
+    }
+  }
+  // числа, которые видны в шапке и участвуют в расчётах
+  w.day  = Math.round(saveNum(w.day, 1, 1, 100000));
+  w.hour = saveNum(w.hour, 0, 0, 24);
+  w.doy  = Math.round(saveNum(w.doy, 1, 1, 366));
+  w.money = saveNum(w.money, 0, -1e9, 1e9);
+  w.temp = saveNum(w.temp, 18, -80, 80);
+  w.rh   = saveNum(w.rh, 65, 0, 100);
+  w.co2  = saveNum(w.co2, 500, 0, 20000);
+  w.moist = saveNum(w.moist, 55, 0, 100);
+  w.disease = saveNum(w.disease, 0, 0, 1);
+  w.rep  = saveNum(w.rep, 0, -REP_MAX, REP_MAX);
+  w.repF = saveNum(w.repF, 1, 1 - REP_F_CAP, 1 + REP_F_CAP);
+  w.seasonDays = Math.round(saveNum(w.seasonDays, w.camp ? 210 : CFG.seasonDays, 1, 3650));
+  if (w.ctrl && typeof w.ctrl === 'object'){
+    w.ctrl.heatSet = saveNum(w.ctrl.heatSet, 18, 5, 40);
+    w.ctrl.ventSet = saveNum(w.ctrl.ventSet, 24, 5, 50);
+    w.ctrl.ecSet   = saveNum(w.ctrl.ecSet, 2.4, 0.2, 6);
+    w.ctrl.phSet   = saveNum(w.ctrl.phSet, 5.8, 3, 9);
+    w.ctrl.co2Set  = saveNum(w.ctrl.co2Set, 600, 0, 5000);
+  }
+  // потолки массивов: иначе «история» на 200 тысяч записей живёт в памяти и в сейве
+  const cap = (arr, n)=>{ if (Array.isArray(arr) && arr.length > n) arr.length = n; return arr; };
+  cap(w.plants, 256);
+  cap(w.log, LOG_MAX);
+  cap(w.history, 400);
+  cap(w.mail, 200);
+  cap(w.recipes, 50);
+  cap(w.warranty, 100);
+  cap(w.events, 200);
+  if (w.wh) cap(w.wh.lots, 500);
+  if (w.net) cap(w.net.houses, 100);
+  if (Array.isArray(w.recipes)) w.recipes = w.recipes.filter(r=>r && r.ec && r.ph && isFinite(r.ec[0]) && isFinite(r.ph[0]));
+  return w;
+}
+
 function deserializeWorld(text){
-  const pack = (typeof text === 'string') ? JSON.parse(text) : text;
+  if (typeof text === 'string' && text.length > SAVE_MAX_BYTES)
+    throw new Error('файл больше '+Math.round(SAVE_MAX_BYTES/1048576)+' МБ — это не сохранение игры');
+  let pack;
+  try { pack = (typeof text === 'string') ? JSON.parse(text) : text; }
+  catch(e){ throw new Error('файл не читается как JSON'); }
   if (!pack || !pack.world) throw new Error('нет данных мира');
   if (pack.v !== SAVE_VERSION && pack.v !== 1)
     throw new Error('версия сохранения '+pack.v+' не поддерживается');
-  const w = pack.world;
+  // чистка и проверка: дальше работаем уже с проверенной копией
+  const w = saveCheck(saveClean(pack.world, 0));
   // миграция v1 → v2: склад, рынок, кампания
   w.cost = w.cost || {};
   if (w.cost.storage === undefined) w.cost.storage = 0;
@@ -2769,6 +3230,7 @@ function deserializeWorld(text){
     if (w.dayHarvestKg > 1) w.wh.lots.push({crop:w.crop, day:w.day, age:0,
       shelf:CROPS[w.crop].shelfDays, kg:w.dayHarvestKg, q:1});
   }
+  if (!Array.isArray(w.recipes)) w.recipes = [];
   if (!w.market) w.market = { mult:{tomato:1,cherry:1,cucumber:1,lettuce:1},
                               hist:{tomato:[],cherry:[],cucumber:[],lettuce:[]} };
   if (w.camp === undefined) w.camp = null;
@@ -2776,6 +3238,12 @@ function deserializeWorld(text){
   if (!w.sys || !GROW_SYS[w.sys]) w.sys = 'soil';
   if (w.camp && w.camp.soldBase === undefined) w.camp.soldBase = 0;
   if (!w.mail) w.mail = [];
+  if (w.logUnread === undefined) w.logUnread = 0;
+  if (w.soilDryDay === undefined) w.soilDryDay = 0;
+  if (!w.logGate || typeof w.logGate !== 'object') w.logGate = {};
+  if (w.stageLastName === undefined) w.stageLastName = '';
+  if (!Array.isArray(w.log)) w.log = [];
+  if (w.log.length > LOG_MAX) w.log.length = LOG_MAX;
   // миграция: локация и дата старта появились позже — старым сейвам ставим
   // Екатеринбург, юг и «дату как есть», чтобы климат не прыгнул на глазах
   if (!w.site) w.site = {id:'ekb', name:'Екатеринбург', region:'uralsib', lat:56.84, lon:60.61, az:180, orient:'S'};
@@ -2790,10 +3258,16 @@ function deserializeWorld(text){
   if (w.photoHoursDay === undefined) w.photoHoursDay = 0;
   if (w.repF === undefined) w.repF = 1;
   if (w.rep === undefined) w.rep = 0;
+  // кампания из старого сейва: ветки событий появляются пустым объектом
+  if (w.camp && (!w.camp.story || typeof w.camp.story !== 'object' || Array.isArray(w.camp.story))) w.camp.story = {};
   if (w.seasons === undefined) w.seasons = 1;
   if (w.realWeather === undefined) w.realWeather = null;
   // миграция: зимнее снаряжение появилось позже
   for (const k of ['windowFilm','heatBoost','strip2','panel']) if (w.has && w.has[k] === undefined) w.has[k] = false;
+  // миграция: контроллер таймеров стал покупкой позже. В старом сейве автоматика
+  // уже работала — отбирать её у игрока нельзя, считаем контроллер установленным
+  if (w.has && w.has.autoTimer === undefined) w.has.autoTimer = true;
+  if (w.diffShop === undefined) w.diffShop = (DIFFICULTY[w.diffId] && DIFFICULTY[w.diffId].shopF) || 1;
   // миграция: коммунальные счета появились позже; в старом сейве энергия уже была оплачена
   utilInit(w);
   // миграция: буфер остывания лампы — старым сейвам ставим «как было» (мгновенно)
@@ -2820,6 +3294,9 @@ function deserializeWorld(text){
   if (!w.seasonDays) w.seasonDays = w.camp ? 210 : CFG.seasonDays;
   pack.v = SAVE_VERSION;
   rebuildGraph(w);
+  // w — проверенная копия (saveClean), поэтому её надо вернуть в пакет:
+  // раньше w и pack.world были одним объектом, теперь это разные
+  pack.world = w;
   return pack;
 }
 
@@ -2831,8 +3308,10 @@ function carrySnapshot(w){
   const has = {}, upg = {};
   for (const k in w.has) if (w.has[k]) has[k] = true;
   for (const k in w.upg) if (w.upg[k] && typeof w.upg[k] !== 'number') upg[k] = true;
-  const rep = Math.round((w.rep||0) + (w.missionsDone||0)*2 + (w.harvestedKg||0)/40
-                          + (w.contracts||[]).filter(c=>c.done).length*3);
+  // репутация сезона тоже в рамках ±40: иначе после переноса она приходит как 60-70,
+  // а первое же решение в письме «срезает» её до 40 и пишет в журнал ложное −20
+  const rep = Math.round(clamp((w.rep||0) + (w.missionsDone||0)*2 + (w.harvestedKg||0)/40
+                          + (w.contracts||[]).filter(c=>c.done).length*3, -REP_MAX, REP_MAX));
   return {
     at: Date.now(), day: w.day, seasons: (w.seasons||1)+1,
     profile: w.profile, crop: w.crop, sys: w.sys,
@@ -2844,7 +3323,9 @@ function carrySnapshot(w){
             co2Kg: Math.max(0, Math.round((w.stock.co2Kg||0))),
             waterM3: Math.max(0, Math.round((w.stock.waterM3||0))),
             seeds: Math.max(0, Math.round((w.stock.seeds||0)))},
-    camp: w.camp ? {ch: w.camp.ch|0, seen: (w.camp.seen||[]).slice()} : null,
+    camp: w.camp ? {ch: w.camp.ch|0, seen: (w.camp.seen||[]).slice(),
+                    archive: (w.camp.archive||[]).slice(-40),
+                     story: Object.assign({}, w.camp.story || {})} : null,
     houses: ((w.net&&w.net.houses)||[]).map(h=>({crop:h.crop, price:h.price})),
     rep,
     util: (()=>{ const u = utilInit(w);
@@ -2867,7 +3348,19 @@ function applyCarry(w, c){
   for (const k in (c.upg||{})) if (c.upg[k]) w.upg[k] = true;
   if (c.sections) w.wh.sections = Math.max(w.wh.sections, c.sections|0);
   if (c.stock) for (const k in c.stock) if (w.stock[k] !== undefined) w.stock[k] = Math.max(w.stock[k], c.stock[k]);
-  if (c.camp && w.camp){ w.camp.ch = Math.min(3, c.camp.ch|0); w.camp.seen = (c.camp.seen||[]).slice(); }
+  if (c.camp && w.camp){
+    w.camp.ch = Math.min(CHAPTERS.length - 1, c.camp.ch|0);
+    w.camp.seen = Array.isArray(c.camp.seen) ? c.camp.seen.slice() : [];
+    // решения кампании переезжают вместе с главой: от них зависят следующие письма
+    const st = {};
+    if (c.camp.story && typeof c.camp.story === 'object' && !Array.isArray(c.camp.story)){
+      for (const k of CAMP_STORY_KEYS) if (typeof c.camp.story[k] === 'boolean') st[k] = c.camp.story[k];
+    }
+    w.camp.story = st;
+    // архив писем тоже переезжает: прошлый сезон должен остаться читаемым
+    w.camp.archive = Array.isArray(c.camp.archive)
+      ? c.camp.archive.filter(a=>a && typeof a.id === 'string').slice(-40) : [];
+  }
   if (c.houses && c.houses.length && w.net)
     w.net.houses = c.houses.map(h=>({crop:h.crop, price:h.price, day:1}));
   // неоплаченные счета за свет и тепло переезжают вместе с хозяйством: долг не сгорает
@@ -2879,8 +3372,8 @@ function applyCarry(w, c){
     u.courtFines = c.util.courtFines||0;
     u.courts = c.util.courts||0;
   }
-  w.rep = c.rep|0;
-  w.repF = 1 + Math.min(0.06, (w.rep||0)*0.0015);
+  w.rep = clamp(c.rep|0, -REP_MAX, REP_MAX);          // и репутация из файла переноса — в тех же рамках
+  w.repF = 1 + clamp((w.rep||0)*0.0015, -REP_F_CAP, REP_F_CAP);
   w.seasons = c.seasons|0 || 2;
   w.carry = {rep:w.rep, seasons:w.seasons, money:w.money, prev:c.prev||null, at:c.at||Date.now()};
   // перенос в кампании: глава не откатывается назад
@@ -2893,46 +3386,121 @@ function diagnose(w){
   const C = CROPS[w.crop];
   const lai = totalLAI(w);
   const items = [];
-  const push = (sev, text) => items.push({sev, text});
+  // Каждый пункт несёт разбор: почему так вышло, чем это грозит и что с этим делать.
+  // Без разбора панель «Почему так» превращается в список непонятных диагнозов.
+  const push = (sev, text, details) => items.push(Object.assign({sev, text}, details || {}));
   const assim = (w.assimRate||0)*w.plantScale/Math.max(1,w.area);   // г CH₂O / м² / сут
   const nut = fertFactors(w).nutri;
   const fruits = w.plants.reduce((a,p)=>a+p.fruits.filter(f=>!f.harvested).length,0);
 
-  if (w.stock.waterM3 < 0.5) push('bad', 'Нет воды в баке: полить нечем — купите воду в магазине');
+  if (w.stock.waterM3 < 0.5) push('bad', 'Нет воды в баке: полить нечем — купите воду в магазине', {
+    why:'Рабочий запас воды кончился, а полив берёт воду только из бака.',
+    risk:'Влажность субстрата падает даже при живом датчике: растение устьица закрыло и свет ему уже не помогает.',
+    action:'Купите воду в магазине и полейте грядку — запас в баке показывается там же, где счёт за свет.'
+  });
   const soilSt = soilState(w);
   if (soilSt.key === 'wilt' || soilSt.key === 'dry')
-    push('bad', `Субстрат ${soilSt.word}: ${Math.round(w.moist || 0)}% — полейте (кнопка «Полить» или клик по горшку)`);
+    push('bad', `Субстрат ${soilSt.word}: ${Math.round(w.moist || 0)}% — полейте (кнопка «Полить» или клик по горшку)`, {
+    why:'В корневой зоне мало доступной влаги: пора заполнена воздухом, а не раствором.',
+    risk:'Засуха сначала тормозит рост, потом сбрасывает завязи — у томата это необратимо.',
+    action:'Полейте небольшими порциями и смотрите на датчик: перелив для корней хуже, чем лёгкая сухость.'
+  });
   else if (soilSt.key === 'wet')
-    push('warn', `Перелив ${Math.round(w.moist || 0)}%: корни без воздуха — откройте проветривание, иначе корневая гниль`);
-  if (w.stock.fertKg < 1.5)  push('bad', 'Закончились удобрения: EC не держится, рост тормозит');
-  if (w.disease > 0.18)      push('bad', `Серая гниль ${Math.round(w.disease*100)}%: −${Math.round(w.disease*35)}% фотосинтеза и качества`);
-  if (w.pest.active)         push('bad', `Клещ ${Math.round(w.pest.level*100)}%: −${Math.round(35*w.pest.level)}% ассимиляции`);
-  if (w.stress > 0.08)       push('warn', `Стресс климата ${Math.round(w.stress*100)}%: ${w.temp > C.tempOpt ? 'жарко' : 'холодно'} для этой культуры`);
-  if (lai < 0.55)            push('warn', `Мало листвы (LAI ${nf(lai,2)}): нечему ловить свет — дайте кусту дорасти`);
+    push('warn', `Перелив ${Math.round(w.moist || 0)}%: корни без воздуха — откройте проветривание, иначе корневая гниль`, {
+    why:'Поры субстрата заполнены водой, и корням не хватает кислорода.',
+    risk:'Корни перестают усваивать питание, а во влажном застое быстро поднимается корневая гниль.',
+    action:'Пауза в поливе и умеренное проветривание: субстрат должен просохнуть до нормы, а не до хруста.'
+  });
+  if (w.stock.fertKg < 1.5)  push('bad', 'Закончились удобрения: EC не держится, рост тормозит', {
+    why:'В баке нет солей: заданный EC держать нечем, раствор уходит в чистую воду.',
+    risk:'Растение голодает по азоту и калию — лист мельчает, плод не наливается.',
+    action:'Купите удобрение и сверьте EC/pH с рецептом текущей стадии (вкладка «Питание»).'
+  });
+  if (w.disease > 0.18)      push('bad', `Серая гниль ${Math.round(w.disease*100)}%: −${Math.round(w.disease*35)}% фотосинтеза и качества`, {
+    why:'Долго высокая влажность при слабом воздухообмене — это и есть условия для серой гнили.',
+    risk:'Поражённые ткани не работают, а партия теряет товарный вид и цену.',
+    action:'Сбейте влажность проветриванием и обработайте фунгицидом из магазина, пока уровень не перешёл в половину.'
+  });
+  if (w.pest.active)         push('bad', `Клещ ${Math.round(w.pest.level*100)}%: −${Math.round(35*w.pest.level)}% ассимиляции`, {
+    why:'Сухой тёплый воздух — среда для паутинного клеща, а заметен он только когда лист уже повреждён.',
+    risk:'Клещ ест именно ту поверхность, которая ловит свет: урожай падает без всяких ошибок в климате.',
+    action:'Обработка из магазина и ловушки: они не дают заражению вернуться, когда уровень уже сбит.'
+  });
+  if (w.stress > 0.08)       push('warn', `Стресс климата ${Math.round(w.stress*100)}%: ${w.temp > C.tempOpt ? 'жарко' : 'холодно'} для этой культуры`, {
+    why:`Температура ${w.temp.toFixed(1)} °C держится далеко от оптимума культуры (около ${C.tempOpt} °C).`,
+    risk:'Растение тратит сахар на выживание, а не на плод: налив замедляется, качество падает.',
+    action:w.temp > C.tempOpt ? 'Проветривание и затенение, при жаре — досветка утром вместо полудня.' : 'Проверьте отопление, плёнку на рамах и уставку обогрева.'
+  });
+  if (lai < 0.55)            push('warn', `Мало листвы (LAI ${nf(lai,2)}): нечему ловить свет — дайте кусту дорасти`, {
+    why:'Индекс листовой поверхности низкий: листьев пока мало относительно площади выращивания.',
+    risk:'Даже при хорошем свете перехватывать его нечем, и ассимиляция упирается в площадь листа.',
+    action:'Дайте кусту пройти вегетацию и не режьте лишнего: свет, питание и тепло работают на будущий полог.'
+  });
   // зима на балконе: без утепления и обогрева куст просто стоит
   if (w.profile === 'balcony' && (w.out.temp||0) < 8 && !w.has.windowFilm)
-    push('warn', 'Холод снаружи: рамы теряют тепло — «Плёнка на рамы» в магазине срезает потери на 28%');
+    push('warn', 'Холод снаружи: рамы теряют тепло — «Плёнка на рамы» в магазине срезает потери на 28%', {
+    why:`На улице ${nf(w.out.temp,0)} °C, а на балконе остекление — главный путь теплопотерь.`,
+    risk:'Каждую ночь температура проваливается ниже комфорта культуры, и рост встаёт до весны.',
+    action:'Плёнка на рамы плюс обогреватель: порознь они дают половину эффекта.'
+  });
   if (w.profile === 'balcony' && (w.out.temp||0) < 5 && !w.has.heatBoost)
-    push('warn', 'Ночи холодные: «Обогреватель 0,6 кВт» держит температуру у порога культуры (ест электричество)');
-  if (w.co2 < 450)           push('warn', `CO₂ ${Math.round(w.co2)} ppm: фотосинтез недобирает до ${Math.round(Math.max(0,(1-w.co2/700))*30)}%`);
-  if (nut < 0.9)             push('warn', `Питание ${Math.round(nut*100)}% от нормы: проверьте EC/pH и запас удобрений`);
+    push('warn', 'Ночи холодные: «Обогреватель 0,6 кВт» держит температуру у порога культуры (ест электричество)', {
+    why:'Штатного отопления балкона почти нет: 0,08 кВт не держат ночь при минусе на улице.',
+    risk:'Холодная ночь бьёт по корням и завязям: утром видно вялый лист, а через неделю — сброс цвета.',
+    action:'Обогреватель 0,6 кВт и уставка обогрева на 1–2 °C выше порога культуры; счёт за тепло придёт в квартальном счёте.'
+  });
+  if (w.co2 < 450)           push('warn', `CO₂ ${Math.round(w.co2)} ppm: фотосинтез недобирает до ${Math.round(Math.max(0,(1-w.co2/700))*30)}%`, {
+    why:'Углекислоты в воздухе меньше комнатной нормы: без клапана она тратится растением и не восполняется.',
+    risk:'Свет и питание в порядке, а углерода не хватает — потолок роста задаёт именно он.',
+    action:'Клапан CO₂ и баллон в магазине: до 800 ppm при хорошем свете дают до +15 % фотосинтеза.'
+  });
+  if (nut < 0.9)             push('warn', `Питание ${Math.round(nut*100)}% от нормы: проверьте EC/pH и запас удобрений`, {
+    why:'Раствор не попадает в коридор EC/pH текущей стадии: либо запас кончился, либо уставки ушли.',
+    risk:'Голод по элементу не виден сразу, но именно он режет вес плода и держит сахар ниже сорта.',
+    action:'Сверьте EC и pH с рецептом стадии во вкладке «Питание» и пополните запас удобрений.'
+  });
   if (w.hour > 8 && w.hour < 18 && (w.light.meanLeaf||0) < 120 && (w.out.ppfd||0) > 250)
-                             push('warn', 'Мало света в кроне: пасмурно, затенение или слишком плотный полог');
+                             push('warn', 'Мало света в кроне: пасмурно, затенение или слишком плотный полог', {
+    why:'Снаружи светло, а до листьев доходит мало: верхний ярус перекрывает нижний или мешает затенение.',
+    risk:'Нижние листья и плоды недоедают света — это первые кандидаты на сброс и на снятие зелёными.',
+    action:'Проверьте положение лампы и затенение, при плотном пологе — удалите пасынки и нижний лист.'
+  });
   // свет за сутки: понятнее мгновенного PAR — «12 моль из 20»
   const D = dliInfo(w);
   if (w.hour > 16 && D.ref < D.min)
     push('warn', `Свет за сутки ${nf(D.ref,1)} моль/м² из ${D.tgt} — ` +
       (D.reachable ? `досветка ещё ${Math.round(D.hours)} ч поднимет до нормы`
-                   : `лампой столько не добрать: 14 ч дадут +${nf(D.gain14,1)} моль, остальное — только солнце`));
+                   : `лампой столько не добрать: 14 ч дадут +${nf(D.gain14,1)} моль, остальное — только солнце`), {
+    why:'Суточная сумма фотонов ниже нормы культуры: короткий день или слабая лампа.',
+    risk:'Недобор света прямо пересчитывается в недобор сахара, а значит в вес и вкус плода.',
+    action: D.reachable ? 'Дожмите досветку в текущем окне или включите вторую ленту — до нормы остаётся немного.'
+                        : 'Слабое место не в часах, а в мощности: ленту заменит настоящий светильник.'
+  });
   if (w.photoHoursYest > C.photoMax + 1)
-    push('warn', `Свет горел ${nf(w.photoHoursYest,0)} ч в сутки: для этой культуры предел ${C.photoMax} ч — ночью лампа жжёт электричество и сбивает ритм`);
+    push('warn', `Свет горел ${nf(w.photoHoursYest,0)} ч в сутки: для этой культуры предел ${C.photoMax} ч — ночью лампа жжёт электричество и сбивает ритм`, {
+    why:'Окно досветки шире физиологического предела культуры.',
+    risk:'Лишние часы не добавляют урожая, а платите за них как за рабочие; ритм растения сбивается.',
+    action:`Сузьте окно досветки до ${C.photoMin}–${C.photoMax} ч: короткое растение томата не любит «полярный день».`
+  });
   if (w.hour > 16 && D.ref > D.max)
-    push('info', `Свет за сутки ${nf(D.ref,1)} моль/м²: больше нормы — лампа ест электричество впустую`);
+    push('info', `Свет за сутки ${nf(D.ref,1)} моль/м²: больше нормы — лампа ест электричество впустую`, {
+    why:'Фотонов больше верхней границы ориентира, а фотосинтез уже упёрся в другое.',
+    risk:'Перерасход электричества без прибавки урожая; в жару ещё и перегрев кроны.',
+    action:'Сократите окно или мощность досветки: экономия сразу видна в счёте за свет.'
+  });
   // питание не под фазу
   const R = stageRecipe(w);
   if (Math.abs(w.ctrl.ecSet - (R.ec[0]+R.ec[1])/2) > (R.ec[1]-R.ec[0])/2 + 0.15)
-    push('warn', `EC ${nf(w.ctrl.ecSet,1)} не под стадию «${R.name}»: нужен ${nf(R.ec[0],1)}–${nf(R.ec[1],1)} — ${R.why}`);
-  if (!C.leafy && fruits === 0 && w.day > 12) push('info', 'Плодов нет: ждём завязывания — нужны свет, углерод и умеренная температура');
+    push('warn', `EC ${nf(w.ctrl.ecSet,1)} не под стадию «${R.name}»: нужен ${nf(R.ec[0],1)}–${nf(R.ec[1],1)} — ${R.why}`, {
+    why:`Стадия «${R.name}» просит EC ${nf(R.ec[0],1)}–${nf(R.ec[1],1)}: ${R.why}.`,
+    risk:'Слишком мягкий раствор не кормит, слишком крепкий жжёт корни и засоляет субстрат.',
+    action:'Во вкладке «Питание» примените рецепт стадии одной кнопкой — EC и pH встанут в коридор.'
+  });
+  if (!C.leafy && fruits === 0 && w.day > 12) push('info', 'Плодов нет: ждём завязывания — нужны свет, углерод и умеренная температура', {
+    why:'Цветение есть, а завязи не держатся: обычно это недобор света, углерода или перегрев.',
+    risk:'Каждый день без завязи сдвигает налив и первый сбор — на балконе это недели.',
+    action:'Проверьте DLI и CO₂, уберите перегрев в полдень и не перекармливайте азотом.'
+  });
 
   const rank = {bad:0, warn:1, info:2};
   items.sort((a,b)=>rank[a.sev]-rank[b.sev]);

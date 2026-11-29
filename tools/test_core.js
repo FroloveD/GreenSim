@@ -189,11 +189,18 @@ ok(combos.filter(c=>c.crop==='tomato').every(c=>c.kg > 50), 'томат даёт
 {
   const w = M.makeWorld({profile:'farm', crop:'tomato', seed:6});
   w.has.climatePC = true; w.has.co2 = true;
-  ok(M.AUTO_KEYS.every(k=>M.autoAllowed(w,k.id)), 'свободный сезон: все таймеры доступны',
+  // с раунда 26 расписание включается только с купленным контроллером таймеров
+  const noCtrl = M.autoAllowed(w, 'lamp');
+  const whyNoCtrl = M.autoWhy(w, 'lamp');
+  w.has.autoTimer = true;
+  ok(noCtrl === false && /контроллер таймеров/.test(whyNoCtrl),
+     'без контроллера таймеров расписание закрыто', whyNoCtrl);
+  ok(M.AUTO_KEYS.every(k=>M.autoAllowed(w,k.id)), 'с контроллером свободный сезон даёт все таймеры',
      M.AUTO_KEYS.map(k=>k.id).join(' '));
 
   const c = M.makeWorld({profile:'balcony', crop:'tomato', seed:6, campaign:true});
   c.has.co2 = true; c.has.climatePC = true;      // оборудование уже куплено: проверяем только главы
+  c.has.autoTimer = true;
   const ladder = [0,1,2,3].map(ch=>{
     c.camp.ch = ch;
     return M.AUTO_KEYS.filter(k=>M.autoAllowed(c,k.id)).map(k=>k.id).join('+') || '—';
@@ -203,7 +210,9 @@ ok(combos.filter(c=>c.crop==='tomato').every(c=>c.kg > 50), 'томат даёт
      'кампания открывает таймеры по шагам', ladder.join(' → '));
   c.camp.ch = 0;                                   // на балконе автоматизации ещё нет
   const denyFull = M.setAuto(c, 'full', true);
-  const denyLampCh = M.setAuto(M.makeWorld({profile:'balcony', crop:'tomato', campaign:true}), 'water', true);
+  const early = M.makeWorld({profile:'balcony', crop:'tomato', campaign:true});
+  early.has.autoTimer = true;                      // контроллер куплен, дело только в главе
+  const denyLampCh = M.setAuto(early, 'water', true);
   ok(denyFull.ok === false && /главе/i.test(denyFull.msg), 'на балконе автоматизация не раньше срока', denyFull.msg);
   ok(denyLampCh.ok === false && /главе 2/i.test(denyLampCh.msg), 'полив обещан во 2-й главе', denyLampCh.msg);
   c.camp.ch = 3; c.has.climatePC = true;
@@ -214,6 +223,7 @@ ok(combos.filter(c=>c.crop==='tomato').every(c=>c.kg > 50), 'томат даёт
 {
   const w = M.makeWorld({profile:'farm', crop:'tomato', seed:6});
   w.has.co2 = true; w.stock.co2Kg = 30; w.stock.waterM3 = 50;
+  w.has.autoTimer = true;                          // контроллер таймеров уже установлен
   M.setAuto(w, 'lamp', true); w.auto.lamp.from = 6; w.auto.lamp.to = 22;
   w.hour = 9;  M.autoTick(w, 0.5); const day = !!w.ctrl.lampEnabled;
   w.hour = 23; M.autoTick(w, 0.5); const night = !!w.ctrl.lampEnabled;

@@ -80,13 +80,21 @@ function run(crop, profile, seed){
   ok(easy.log.some(l=>/утепл/i.test(l.m)), 'лёгкая: в журнале сказано, что балкон утеплён',
      (easy.log.find(l=>/утепл/i.test(l.m))||{}).m);
 
-  const normal = M.makeWorld({profile:'balcony', crop:'tomato', difficulty:'normal', seed:5});
+  // с раунда 23 комплект зависит не только от сложности: в холодном регионе его
+  // выдают на любой сложности, поэтому тёплый юг берём явно
+  const normal = M.makeWorld({profile:'balcony', crop:'tomato', difficulty:'normal', site:'krasnodar', seed:5});
   ok(normal.has.windowFilm === false && normal.has.heatBoost === false,
-     'обычная: балкон без утеплителя и обогревателя', 'плёнка '+normal.has.windowFilm+', обогреватель '+normal.has.heatBoost);
-  ok(!(normal.startKit||[]).length, 'обычная: комплекта нет');
+     'обычная на юге: балкон без утеплителя и обогревателя', 'плёнка '+normal.has.windowFilm+', обогреватель '+normal.has.heatBoost);
+  ok(!(normal.startKit||[]).length, 'обычная на юге: комплекта нет');
 
-  const hard = M.makeWorld({profile:'balcony', crop:'tomato', difficulty:'hard', seed:5});
-  ok(hard.has.windowFilm === false && hard.has.heatBoost === false, 'жёсткая: тоже без комплекта');
+  const hard = M.makeWorld({profile:'balcony', crop:'tomato', difficulty:'hard', site:'sochi', seed:5});
+  ok(hard.has.windowFilm === false && hard.has.heatBoost === false, 'жёсткая на юге: тоже без комплекта');
+
+  const coldNormal = M.makeWorld({profile:'balcony', crop:'tomato', difficulty:'normal', site:'novosibirsk', seed:5});
+  ok(coldNormal.has.windowFilm === true && coldNormal.has.heatBoost === true,
+     'обычная в холодном регионе: комплект стоит с первого дня');
+  ok(coldNormal.log.some(l=>/холодн/i.test(l.m)), 'и в журнале сказано почему',
+     (coldNormal.log.find(l=>/холодн/i.test(l.m))||{}).m);
 
   const farmEasy = M.makeWorld({profile:'farm', crop:'tomato', difficulty:'easy', seed:5});
   ok(!(farmEasy.startKit||[]).length, 'лёгкая сложность не раздаёт обогреватель ферме и агро',
@@ -94,8 +102,11 @@ function run(crop, profile, seed){
 
   // зимняя ночь: с комплектом на балконе теплее, чем без него
   const warm = (w)=>{ for (let k=0;k<24;k++){ M.stepWorld(w, 1); if (w.moist<45) M.water(w); } return w.temp; };
+  // сравниваем только комплект: с раунда 23 в холодном регионе он есть и на обычной,
+  // поэтому «без комплекта» снимаем явно
   const e2 = M.makeWorld({profile:'balcony', crop:'tomato', difficulty:'easy', startDoy:15, seed:9});
   const n2 = M.makeWorld({profile:'balcony', crop:'tomato', difficulty:'normal', startDoy:15, seed:9});
+  n2.has.windowFilm = false; n2.has.heatBoost = false; n2.startKit = [];
   const te = warm(e2), tn = warm(n2);
   ok(te > tn, 'в январскую ночь с комплектом теплее, чем без него',
      `лёгкая ${te.toFixed(1)} °C против обычной ${tn.toFixed(1)} °C`);

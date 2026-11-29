@@ -25,6 +25,7 @@ const ok = (c, m, extra)=>{
     pending.campaign = false; pending.profile = 'farm'; pending.crop = 'tomato'; pending.sys = 'soil';
     startGame();
     world.has.climatePC = true; world.has.co2 = true; world.stock.co2Kg = 50; world.money = 9000;
+    world.has.autoTimer = true;          // контроллер таймеров куплен: проверяем расписание, не гейт
     VG.freeze(true);
     return { allowed: AUTO_KEYS.map(k=>[k.id, autoAllowed(world, k.id)]),
              why: AUTO_KEYS.map(k=>[k.id, autoWhy(world, k.id)]) };
@@ -97,7 +98,7 @@ const ok = (c, m, extra)=>{
   // ---------- 5. полная автоматизация ----------
   const full = await page.evaluate(()=>{
     const w = world;
-    w.has.climatePC = true; w.has.co2 = true;
+    w.has.climatePC = true; w.has.co2 = true; w.has.autoTimer = true;
     const r = setAuto(w, 'full', true);
     // сухо и «темно» — автопилот должен и полить, и включить лампу
     w.moist = 30; w.light.meanLeaf = 80; w.hour = 9; w.stock.waterM3 = 50;
@@ -124,6 +125,8 @@ const ok = (c, m, extra)=>{
   const camp = await page.evaluate(()=>{
     pending.campaign = true; pending.profile = 'balcony'; pending.crop = 'tomato'; pending.sys = 'soil';
     startGame(); VG.freeze(true);
+    // гейт покупки проверяется в test_r26; здесь интересны главы, поэтому контроллер уже стоит
+    world.has.autoTimer = true;
     const rows = [];
     const snap = ()=>AUTO_KEYS.map(k=>[k.id, autoAllowed(world, k.id), autoWhy(world, k.id)]);
     rows.push({ch:world.camp.ch, a:snap()});

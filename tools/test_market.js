@@ -116,6 +116,8 @@ const season = (crop, doy) => +M.seasonFactor(crop, doy).toFixed(2);
     const ww = M.makeWorld({profile:'balcony', crop:'tomato', seed:11, site:'ekb', startDoy:15});
     ww.money = 2000; ww.has.ledStrip = true; ww.ctrl.lampEnabled = false;
     if (gear) { ww.has.windowFilm = true; ww.has.heatBoost = true; }
+    // с раунда 23 в холодном регионе комплект стоит сам — для сравнения снимаем его явно
+    else { ww.has.windowFilm = false; ww.has.heatBoost = false; ww.startKit = []; }
     let min = 99;
     for (let d=0; d<20; d++)
       for (let h=0; h<24; h++){

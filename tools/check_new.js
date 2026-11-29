@@ -11,6 +11,7 @@ const shot = async (page, path)=>{ await page.evaluate(()=>window.VG&&VG.freeze(
   const errs=[]; page.on('pageerror',e=>errs.push('PAGEERROR: '+e.message));
   page.on('console',m=>{ if(m.type()==='error') errs.push('CONSOLE: '+m.text()); });
   await page.goto('http://localhost:8080/index.html?n=1', { waitUntil:'domcontentloaded', timeout:60000 });
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
   await page.waitForTimeout(700);
   // выбрать сложность «Жёсткая» и начать
   await page.click('[data-diff="hard"]');

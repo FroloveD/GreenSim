@@ -13,6 +13,7 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c ? '✅ ' : '❌ ') +
   const page = await b.newPage({ viewport:{width:1440, height:900} });
   const errs = []; page.on('pageerror', e=>errs.push(e.message));
   await page.goto('http://localhost:8080/index.html?btn='+Date.now(), { waitUntil:'domcontentloaded', timeout:60000 });
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
   await page.waitForTimeout(600);
 
   // ---------- стартовый экран: место, сторона, дата ----------

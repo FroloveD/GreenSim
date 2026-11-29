@@ -116,10 +116,9 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c?'✅ ':'❌ ')+m+(ex
   /* ---------- 9. карточка звука в «Параметрах» ---------- */
   const card = await page.evaluate(()=>{
     setPage('settings'); renderAll();
-    const c = [...document.querySelectorAll('.card')].find(x=>/^Звук/.test(x.textContent.trim()));
+    const c = [...document.querySelectorAll('.card')].find(x=>x.querySelector('#btnSndSet'));
     if (!c) return {found:false};
-    const btn = c.querySelector('#btnSndSet');
-    btn.click();
+    c.querySelector('#btnSndSet').click();
     return {found:true, text:c.textContent.replace(/\s+/g,' ').slice(0,90), off:SFX.on===false};
   });
   ok(card.found, 'в «Параметрах» есть карточка «Звук»', card.text);
@@ -146,10 +145,11 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c?'✅ ':'❌ ')+m+(ex
   ok(hush.gain < ambOn.gain*0.5, 'в тихой теплице фон притухает', ambOn.gain.toFixed(4)+' → '+hush.gain.toFixed(4));
   const ambCard = await page.evaluate(()=>{
     setPage('settings'); renderAll();
-    const c = [...document.querySelectorAll('.card')].find(x=>/^Звук/.test(x.textContent.trim()));
-    return {row:/Фон теплицы/.test(c ? c.textContent : ''), btn:!!(c && c.querySelector('#btnAmbSet'))};
+    const c = [...document.querySelectorAll('.card')].find(x=>x.querySelector('#sndPreset'));
+    const sel = c && c.querySelector('#sndPreset');
+    return {row:/Фоновая сцена/.test(c ? c.textContent : ''), opts: sel ? sel.options.length : 0};
   });
-  ok(ambCard.row && ambCard.btn, 'в карточке «Звук» есть строка про фон теплицы с кнопкой');
+  ok(ambCard.row && ambCard.opts === 6, 'в карточке «Звук» есть выбор фоновой сцены из шести', JSON.stringify(ambCard));
 
   ok(errs.length === 0, 'ошибок в консоли нет', errs.join(' | ') || 'чисто');
   console.log(fails ? `\nПРОВАЛЕНО: ${fails}` : '\nЗвук и эффекты сбора в порядке');

@@ -62,21 +62,25 @@ const boxOf = (el)=> el ? (()=>{ const b = el.getBoundingClientRect(); return {t
     }
     return o;
   });
-  ok(inner.alerts.ch <= 52 && inner.alerts.ov === 'auto', 'риски не раздувают панель',
+  // с раунда 13 панель рисков фиксирована (150 px), а длинные тексты и разбор
+  // «почему / чем грозит / что сделать» скроллятся внутри неё
+  ok(inner.alerts.ch <= 130 && inner.alerts.ov === 'auto', 'риски не раздувают панель',
      `высота ${inner.alerts.ch}px, скролл ${inner.alerts.ov}`);
   ok(inner.diagnosis.ch <= 80 && inner.diagnosis.ov === 'auto', 'диагностика в своей рамке',
      `${inner.diagnosis.ch}px`);
   ok(inner.finance.ov === 'auto', 'экономика скроллится внутри', inner.finance.ov);
 
-  // 4. подсказка под сценой — одна строка, а не вертикальная полоска
+  // 4. подсказка по кликам: с раунда 22 живёт в title строки действий —
+  //    в самой строке она отнимала 268 px и выталкивала камеру на второй ряд
   const hint = await page.evaluate(()=>{
-    const e = document.getElementById('sceneHint'); const r = e.getBoundingClientRect();
-    return {h:Math.round(r.height), w:Math.round(r.width), txt:e.textContent.length,
-            ov:getComputedStyle(e).textOverflow};
+    const q = document.querySelector('.quickBar');
+    const r = q.getBoundingClientRect();
+    return {h:Math.round(r.height), title:q.getAttribute('title')||'',
+            text:!!document.getElementById('sceneHint')};
   });
-  ok(hint.h <= 20 && hint.w <= 300, 'подсказка по кликам держится в одну строку',
-     `${hint.w}×${hint.h}px`);
-  ok(hint.ov === 'ellipsis', 'длинный текст усекается многоточием, а не переносится', hint.ov);
+  ok(/клик по плоду/.test(hint.title), 'подсказка по кликам осталась в подсказке строки действий',
+     hint.title.slice(0,44)+'…');
+  ok(hint.h <= 56, 'строка действий не раздувается подсказкой', `${hint.h}px`);
 
   // 5. плашка обучения: компактная и сворачивается
   const tutor = await page.evaluate(()=>{

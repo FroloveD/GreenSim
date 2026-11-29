@@ -12,6 +12,7 @@ const { shotFile } = require('./paths');
     const ctx = { close: ()=>b.close() };
     const errs=[]; page.on('pageerror', e=>errs.push(e.message));
     await page.goto('http://localhost:8080/index.html?l='+Date.now(), { waitUntil:'domcontentloaded', timeout:60000 });
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
     await page.waitForTimeout(800);
     await page.screenshot({path:shotFile(`lay_${sz.n}_start.png`)});
     await page.evaluate(()=>{ document.getElementById('startBtn').click(); });

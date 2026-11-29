@@ -12,6 +12,7 @@ const chromium = require('@sparticuz/chromium');
     Object.defineProperty(window, 'sessionStorage', { get: boom, configurable:true });
   });
   await page.goto('http://localhost:8080/index.html?ns=1', { waitUntil:'domcontentloaded', timeout:60000 });
+  await page.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
   await page.waitForTimeout(800);
   await page.click('#startBtn');
   await page.waitForTimeout(800);

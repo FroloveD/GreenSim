@@ -72,15 +72,41 @@
   #dashGrid .col.left{overflow:hidden}
   #dashGrid .col.left>.panel{overflow:hidden;display:flex;flex-direction:column;min-height:0;justify-content:flex-start;align-items:stretch}
   #dashGrid .col.left>[data-p="climate"]{flex:0 0 auto}
+  /* уставки климата прямо в панели датчиков */
+  .kctl{margin:2px 0 4px;padding-top:4px;border-top:1px dotted var(--line2)}
+  .kcRow{display:grid;grid-template-columns:78px 1fr 46px;gap:5px;align-items:center;font-size:9.5px;color:var(--dim);margin:3px 0;white-space:nowrap}
+  .kcRow b{font-family:var(--mono);font-weight:500;color:var(--txt);text-align:right;font-size:10px}
+  .kcRow input[type=range]{height:3px}
+  .kcRow input[type=range]::-webkit-slider-thumb{width:10px;height:10px}
+  .kcRow input[type=range]::-moz-range-thumb{width:10px;height:10px}
+  .kcRow.off{opacity:.45}
+  .kcRow.off b{color:var(--dim);font-size:9px}
+  /* «развернуть» в заголовке панели */
+  /* заголовок панели жёлтый (акцент), поэтому иконка тёмная — иначе её не видно */
+  .zoomBtn{font:inherit;font-size:11px;line-height:1;padding:1px 5px;margin-left:5px;border-radius:3px;cursor:pointer;
+    background:rgba(20,14,6,.14);color:#1a1206;border:1px solid rgba(20,14,6,.45);vertical-align:middle;
+    display:inline-flex;align-items:center;justify-content:center}
+  .zoomBtn:hover{background:#1a1206;color:var(--acc);border-color:#1a1206}
+  #sceneFrame{position:fixed;inset:5px;border-radius:12px;pointer-events:none;z-index:34}
+  .zoomSheet{width:min(760px,94vw)}
+  .zoomTop{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+  .zoomTop h1{margin:0}
+  #zoomBody{font-size:12px;line-height:1.5}
+  #zoomBody .kv{font-size:12px;padding:3px 0}
+  #zoomBody .alert{margin-bottom:8px}
   #dashGrid .col.left>[data-p="why"]{flex:0 0 124px}
   #dashGrid .col.left>[data-p="finance"]{flex:1 1 0;min-height:132px;max-height:300px}
-  #dashGrid .col.left>[data-p="risks"]{flex:0 0 96px}
+  #dashGrid .col.left>[data-p="risks"]{flex:0 0 150px}
+  /* раскрыли разбор риска — панель рисков забирает место у «Экономики»,
+     иначе текст разбора пришлось бы читать в окошке высотой в три строки */
+  body.risk-open #dashGrid .col.left>[data-p="risks"]{flex:1 1 auto}
+  body.risk-open #dashGrid .col.left>[data-p="finance"]{flex:0 0 132px;max-height:132px}
   /* высоты внутренних блоков заданы явно: тогда даже смена числа строк
      не двигает ни плашку, ни её содержимое */
   #dashGrid .col.left #gauges{flex:0 0 auto}
   #dashGrid .col.left #diagnosis{flex:0 0 auto;height:76px}
   #dashGrid .col.left #finance{flex:1 1 0;min-height:0}
-  #dashGrid .col.left #alerts{flex:0 0 auto;height:48px}
+  #dashGrid .col.left #alerts{flex:1 1 auto;height:auto;min-height:32px}
   #dashGrid .col.left #gauges,#dashGrid .col.left #diagnosis,
   #dashGrid .col.left #finance,#dashGrid .col.left #alerts{overflow-y:auto;scrollbar-width:thin}
   #dashGrid .col.left #alerts .alert{margin-bottom:4px}
@@ -93,12 +119,61 @@
   .g .bar i.hot{background:linear-gradient(90deg,#ffb86b,#ff7b72)}
   .g .bar i.cold{background:linear-gradient(90deg,#79c7ff,#4a8fd6)}
   .g b{font-family:var(--mono);text-align:right;font-weight:500}
+  /* датчики: пиктограмма, название словами, значение и цель — без полосок */
+  #gauges .g{grid-template-columns:14px 1fr auto auto;gap:5px;font-size:10.5px;margin-bottom:6px}
+  #gauges .g .gi{display:flex;align-items:center;color:var(--dim)}
+  #gauges .g .gi svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.25;
+    stroke-linecap:round;stroke-linejoin:round}
+  #gauges .g .gl{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #gauges .g b{font-size:11.5px}
+  #gauges .g .gt{font-family:var(--mono);font-size:8.5px;line-height:1;color:var(--dim);opacity:.62;
+    white-space:nowrap;letter-spacing:.02em}
+  /* цвет состояния переехал с полоски на пиктограмму и число */
+  #gauges .g.hot .gi,#gauges .g.hot b{color:#ff8a6b}
+  #gauges .g.cold .gi,#gauges .g.cold b{color:#79c7ff}
+  @media (max-width:760px){ #gauges .g .gt{display:none} }   /* на телефоне шептать некуда */
   .kv{display:flex;justify-content:space-between;font-size:11px;padding:1.5px 0;border-bottom:1px dotted var(--line2)}
   .kv:last-child{border:0}
   .kv span{color:var(--dim)} .kv b{font-family:var(--mono);font-weight:500}
   .kv b.pos{color:var(--acc)} .kv b.neg{color:var(--bad)}
-  .camBar{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}
+  .camBar{display:flex;gap:4px;flex-wrap:nowrap;justify-content:center;align-items:center;
+    overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+  .camBar::-webkit-scrollbar{display:none}
+  .camWrap{padding:4px 6px;align-self:stretch}
+  /* компактно: символ + подпись, на узком экране подпись скрыта */
+  .camBar button{display:flex;align-items:center;justify-content:center;gap:4px}
+  .camBar button i{font-style:normal;font-size:11px;line-height:1;opacity:.9}
+  /* подписи видов камеры живут в title: строка из шести подписей отнимала у
+     нижней панели всю ширину и выталкивала действия на отдельную строку */
+  .camBar button span{display:none}
+  .camBar button i{font-size:13px;line-height:1}
+  .camBar .camNav{display:none}
+  @media (max-width:1200px){ .camBar .camNav{display:flex} }   /* на узком стрелки нужнее: мыши может не быть */
+  /* на телефоне вся панель видов должна влезать в строку без прокрутки */
+  @media (max-width:480px){
+    .camBar{gap:3px}
+    .camBar button{padding:4px 4px;min-width:26px;box-shadow:1px 1px 0 var(--ink)}
+    .camBar button i{font-size:12px}
+    .camBar button[data-cam="left"],.camBar button[data-cam="right"]{display:none}
+  }
+  .camBar button.on i{opacity:1}
   .quickBar{display:flex;gap:6px 7px;align-items:center;justify-content:center;flex-wrap:wrap;padding:7px 9px}
+  /* действия и виды камеры стояли двумя панелями друг под другом и съедали
+     почти 90 px низа. На десктопе они в одном ряду: сначала действие, справа камера. */
+  #center .bottomBar{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;align-self:stretch}
+  #center .bottomBar{flex-wrap:nowrap}
+  #center .bottomBar>.quickBar{flex:1 1 auto;padding:5px 8px;min-width:0;justify-content:flex-start;flex-wrap:nowrap;overflow:hidden}
+  #center .bottomBar>.camWrap{flex:0 0 auto;padding:3px 5px;min-width:0;display:flex;align-items:center}
+  #center .bottomBar .quickBar .btn{padding:5px 9px}
+  #center .bottomBar #sceneHint{flex:0 0 auto;max-width:150px}
+  /* на телефоне строка не влезает: действия снова занимают свою строку, камера свою */
+  @media (max-width:760px){
+    #center .bottomBar{flex-wrap:wrap}
+    #center .bottomBar>.quickBar{flex:1 1 100%;flex-wrap:wrap;overflow:visible;justify-content:center}
+    #center .bottomBar>.camWrap{flex:1 1 100%}
+    #center .bottomBar .quickBar .btn{padding:5px 7px;font-size:10px}
+    #center .bottomBar .quickBar{gap:5px;padding:5px 6px}
+  }
   /* подсказка по кликам: одна строка с многоточием, иначе она сжималась в
      вертикальную полоску между кнопками */
   #sceneHint{flex:1 1 150px;min-width:110px;max-width:280px;white-space:nowrap;overflow:hidden;
@@ -112,8 +187,31 @@
   .task{padding:6px 7px;border-radius:8px;background:rgba(122,216,160,.07);border:1px solid var(--line2);margin-bottom:6px;font-size:11px;line-height:1.35}
   .task .r{color:var(--acc2);font-family:var(--mono)}
   .task.done{opacity:.45;text-decoration:line-through}
-  #log{font-family:var(--mono);font-size:10px;color:var(--dim);display:flex;flex-direction:column-reverse;gap:1px;max-height:150px;overflow:hidden}
+  /* журнал: чипы-фильтры, строка «Д 12 06:00 · категория · текст» */
+  #log{font-family:var(--mono);font-size:10px;color:var(--dim);max-height:168px;overflow:hidden}
   #log .hl{color:var(--acc)} #log .bad{color:var(--bad)} #log .warn{color:var(--warn)}
+  .logBar{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:5px}
+  .logBar button{font-family:var(--mono);font-size:9px;line-height:1;padding:3px 6px;border-radius:9px;cursor:pointer;
+    background:rgba(122,216,160,.08);border:1px solid var(--line2);color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+  .logBar button:hover{color:var(--acc)}
+  .logBar button.on{background:var(--acc);border-color:var(--acc);color:#0d1a13}
+  .logRow{display:grid;grid-template-columns:1fr auto;gap:2px 6px;padding:4px 0;border-bottom:1px solid rgba(122,216,160,.09)}
+  .logRow:last-child{border-bottom:none}
+  .logRow .lgT{color:#7f9a8c;font-size:9px;letter-spacing:.04em;white-space:nowrap}
+  .logRow .lgC{font-size:8.5px;text-transform:uppercase;letter-spacing:.06em;padding:1px 4px;border-radius:7px;
+    border:1px solid var(--line2);color:var(--dim);justify-self:end;white-space:nowrap}
+  .logRow .lgM{grid-column:1/3;line-height:1.32;color:#c9d8cf}
+  .logRow.bad .lgM{color:#ffb3ad} .logRow.bad .lgC{color:#ffb3ad;border-color:rgba(255,123,114,.45)}
+  .logRow.warn .lgM{color:#ffd3a1} .logRow.warn .lgC{color:#ffd3a1;border-color:rgba(255,184,107,.4)}
+  .logRow.hl .lgM{color:#bfe8cf}
+  /* короткая строка панели: время и текст в одну строку, хвост — многоточием */
+  .logRow.mini{display:block;padding:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .logRow.mini .lgT{color:#6f8a7d}
+  .logRow.mini .lgM{display:inline;color:#c9d8cf}
+  .logEmpty{color:var(--dim);font-size:10px;padding:4px 0}
+  #logBadge{display:inline-block;margin-left:4px;padding:0 4px;border-radius:7px;background:var(--bad);
+    color:#1a1206;font-family:var(--mono);font-size:8.5px;line-height:12px;vertical-align:1px}
+  #logBadge[hidden]{display:none}
   .alert{padding:6px 8px;border-radius:8px;font-size:11px;margin-bottom:5px;border:1px solid;line-height:1.3}
   .alert.bad{background:rgba(255,123,114,.1);border-color:rgba(255,123,114,.4);color:#ffb3ad}
   .alert.warn{background:rgba(255,184,107,.1);border-color:rgba(255,184,107,.35);color:#ffd3a1}
@@ -135,6 +233,22 @@
   .sect h3{margin-bottom:8px;color:var(--acc);font-size:12px;text-transform:uppercase;letter-spacing:1px}
   /* ---- параметры ---- */
   .setgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
+  /* «Параметры» по вкладкам: карточек много, простыню разложили по группам */
+  .settings-nav{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:0;z-index:3;padding:4px 0 8px;
+    background:linear-gradient(var(--bg) 78%,rgba(0,0,0,0))}
+  .settings-tab{font:inherit;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;
+    padding:6px 11px;border:2px solid var(--line);border-radius:4px;background:var(--card);color:var(--dim);cursor:pointer;
+    box-shadow:2px 2px 0 rgba(10,8,6,.45);transition:.12s}
+  .settings-tab:hover{border-color:var(--acc);color:var(--txt)}
+  .settings-tab.on{background:var(--acc);border-color:var(--acc);color:#1a1206;box-shadow:2px 2px 0 var(--ink)}
+  .settings-panels{display:block}
+  /* карточек на вкладке немного: auto-fit растягивает их на всю ширину,
+     а не оставляет пустые колонки справа */
+  .settings-section{margin-top:2px;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  .settings-section > .card{min-width:0}
+  /* .setgrid задаёт display:grid, поэтому атрибут hidden сам по себе не сработает */
+  .settings-section[hidden]{display:none!important}
+  @media(max-width:600px){.settings-tab{flex:1 1 calc(50% - 6px)}}
   .row{display:flex;align-items:center;gap:8px;margin-bottom:10px}
   .row:last-child{margin-bottom:0}
   .row label{flex:1;font-size:11.5px;color:var(--dim)}
@@ -146,7 +260,7 @@
   .hint{font-size:10.5px;color:var(--dim);line-height:1.45}
   code{font-family:var(--mono);font-size:11px;background:rgba(122,216,160,.12);padding:1px 4px;border-radius:4px}
   /* обучение */
-  #tutor{position:fixed;left:50%;top:calc(var(--topH) + 10px);transform:translateX(-50%) translateY(-6px);width:min(400px,88vw);
+  #tutor{position:fixed;left:50%;top:calc(var(--topB, var(--topH)) + 12px);transform:translateX(-50%) translateY(-6px);width:min(400px,88vw);
     background:rgba(9,22,17,.97);border:1px solid var(--acc);border-radius:11px;padding:6px 10px 7px;z-index:40;
     box-shadow:0 10px 30px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.2s;font-size:11px;line-height:1.3}
   /* свёрнутая подсказка — одна строка, сцену не закрывает */
@@ -159,11 +273,47 @@
   #tutor .ttl button{font:inherit;font-family:var(--mono);font-size:9.5px;background:none;border:none;color:var(--dim);cursor:pointer;text-transform:none;letter-spacing:0}
   #tutor .ttl button:hover{color:var(--bad)}
   #tutor .ttl .acts{display:flex;gap:8px;align-items:center}
+  /* «понятно» — единственный способ пройти информационный шаг кампании */
+  #tutorNext{background:var(--acc);border-color:var(--acc);color:#1a1206;font-weight:800}
   #tutor .dots{display:flex;gap:4px;margin-top:7px}
   #tutor .dots i{width:16px;height:3px;border-radius:2px;background:rgba(122,216,160,.22)}
   #tutor .dots i.on{background:var(--acc)}
   #tutor .dots i.done{background:rgba(122,216,160,.6)}
   /* карточка органа */
+  /* главное меню: выбор режима до старт-формы */
+  #mainMenu{z-index:80;background:radial-gradient(ellipse at 50% 18%,rgba(74,112,70,.22),transparent 58%),var(--bg)}
+  #mainMenu .menu-sheet{width:min(560px,94vw);max-height:92vh;overflow:auto;padding:clamp(20px,4.5vw,38px);
+    border:2px solid var(--ink);border-radius:4px;background:var(--panel);box-shadow:8px 8px 0 rgba(10,8,6,.55)}
+  .menu-kicker{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+  .menu-title{font-family:"Arial Black",Impact,sans-serif;font-size:clamp(24px,5vw,38px);letter-spacing:.04em;margin:6px 0 2px}
+  .menu-subtitle{color:var(--dim);margin:0 0 18px;font-size:12px}
+  .menu-actions{display:grid;gap:8px}
+  .menu-actions button{width:100%;text-align:left;display:flex;align-items:center;gap:12px;padding:11px 13px;
+    border:2px solid var(--line);border-radius:4px;background:var(--card);color:var(--txt);font:inherit;cursor:pointer;
+    box-shadow:2px 2px 0 rgba(10,8,6,.5);transition:.12s}
+  .menu-actions button:hover{border-color:var(--acc);background:#3a2d1c}
+  .menu-actions button:active{transform:translate(1px,1px);box-shadow:1px 1px 0 rgba(10,8,6,.5)}
+  .menu-actions button[hidden]{display:none!important}
+  .menu-actions button b{display:block;font-size:14px;text-transform:uppercase;letter-spacing:.03em}
+  .menu-actions button small{display:block;color:var(--dim);font-size:11px;margin-top:2px;text-transform:none;letter-spacing:0}
+  .menu-actions .menu-symbol{font-size:20px;width:26px;text-align:center;color:var(--acc)}
+  .menu-foot{margin-top:14px;font-size:10.5px;color:var(--dim);text-align:center}
+  #mainSettings .sheet{max-width:520px}
+
+  /* на магазине и в «Параметрах» подсказка уезжает вниз: вкладки сверху
+     должны остаться кликабельными, а нужная карточка — видимой */
+  #tutor.tutor-low{top:auto;bottom:70px}
+  @media (min-width:761px){ #tutor.tutor-low{bottom:92px} }
+  /* обучение: мягкая пульсация вокруг того элемента, который нужен на этом шаге */
+  .tutor-target{position:relative!important;z-index:30!important;outline:2px solid var(--acc)!important;outline-offset:4px!important;
+    box-shadow:0 0 0 5px rgba(168,224,90,.16),0 0 22px rgba(168,224,90,.34)!important;animation:tutorPulse 1.8s ease-in-out infinite}
+  /* Шаг «это сцена» подсвечивает рамку по краю окна. position:relative!important
+     из .tutor-target перебивал position:fixed, и рамка схлопывалась в строку
+     нулевой высоты — подсветка первого шага не рисовалась вовсе. */
+  #sceneFrame.tutor-target{position:fixed!important;height:auto!important}
+  @keyframes tutorPulse{
+    0%,100%{outline-color:rgba(168,224,90,.65);box-shadow:0 0 0 3px rgba(168,224,90,.10),0 0 12px rgba(168,224,90,.20)}
+    50%{outline-color:var(--acc);box-shadow:0 0 0 7px rgba(168,224,90,.22),0 0 25px rgba(168,224,90,.42)}}
   #hoverCard{position:fixed;z-index:45;display:none;pointer-events:none;background:rgba(6,16,12,.97);
     border:1px solid var(--line);border-radius:9px;padding:6px 9px;font-size:10.5px;line-height:1.45;
     font-family:var(--mono);color:var(--txt);box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:230px}
@@ -265,6 +415,12 @@
   .alert.bad{background:#3a1410;border-color:var(--bad);color:#ffd9d3}
   .alert.warn{background:#3a2710;border-color:var(--warn);color:#ffe3bd}
   .alert.ok{background:#1e2c12;border-color:#a8e05a;color:#e6ffd0}
+  /* разбор риска: свёрнутый блок «почему / чем грозит / что сделать» */
+  .alert details{margin-top:5px}
+  .alert summary{cursor:pointer;font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.8;outline:none}
+  .alert summary:hover{opacity:1}
+  .alert .why{display:grid;gap:4px;margin-top:5px;font-size:11px;font-weight:400;line-height:1.35;letter-spacing:0;text-transform:none;color:#e8e2d4}
+  .alert .why b{color:var(--acc);font-weight:700}
   #log{color:var(--dim)} #log .hl{color:#a8e05a}
   .card{background:var(--panel2);border:2px solid var(--ink);border-radius:4px;box-shadow:4px 4px 0 rgba(10,8,6,.75)}
   .card:hover{border-color:var(--acc)}
@@ -351,7 +507,7 @@
     #dashGrid{grid-template-columns:1fr;inset:calc(var(--topH) + 10px) 6px 58px}
     #center{justify-content:flex-end}
     #center .spacer{display:none}
-    #center > .panel{padding:5px 6px;align-self:stretch}
+    #center > .panel,#center .bottomBar>.panel{padding:5px 6px;align-self:stretch}
     .camBar{gap:4px}
     .camBar button{font-size:10px;padding:6px 8px}
     #sceneHint{display:none}
@@ -365,7 +521,7 @@
     #dashGrid .col .panel{display:none}
     #dashGrid .col .panel.sel{display:block}
     #toast{top:calc(var(--topH) + 6px);bottom:auto;font-size:11px;padding:6px 10px;max-width:92vw}
-    #tutor{top:calc(var(--topH) + 8px);bottom:auto;width:calc(100vw - 12px);padding:8px 10px}
+    #tutor{top:calc(var(--topB, var(--topH)) + 12px);bottom:auto;width:calc(100vw - 12px);padding:8px 10px}
     #pred{left:6px;right:6px;width:auto;max-height:70vh}
     .modal{padding:8px}
     .modal .sheet{width:100%;max-height:92vh;padding:14px 13px}
@@ -376,7 +532,10 @@
     #log{max-height:110px}
   }
   @media (max-width:420px){
-    #dock button{font-size:9.5px;padding:6px 2px;letter-spacing:0}
+    #dock button{font-size:9px;padding:6px 0;letter-spacing:0}
+    /* седьмая кнопка (в кампании добавляется «Почта») — подписи уже не влезают
+       при 9 px, поэтому шрифт мельче, но без обрезки по краям */
+    #dock:has(button:nth-child(7)) button{font-size:8px}
     #top{padding:4px 6px}
     .metrics{gap:7px}
   }
@@ -443,10 +602,68 @@
 .feat i{font-style:normal;width:9px;display:inline-block;text-align:center}
 .feat.on{color:var(--txt)}
 .feat.on i{color:#a8e05a}
+
+  /* ===== раунд 19: вступление, письмо тёти Розы и кнопки панелей ===== */
+  #introScreen,#campaignPrologue{z-index:120}
+  .intro-sheet,.letter-sheet{width:min(580px,94vw);padding:clamp(20px,4vw,34px)}
+  .intro-eyebrow{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);
+    display:flex;align-items:center;gap:8px}
+  .intro-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--acc)}
+  .intro-heading{font-size:clamp(24px,4.6vw,36px);line-height:1.1;margin:10px 0 12px;letter-spacing:-.01em}
+  .intro-heading em{color:var(--acc);font-style:normal}
+  .intro-lead{color:var(--dim);margin:0 0 18px;line-height:1.55}
+  .intro-list{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 18px}
+  .intro-item{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line2);border-radius:12px;
+    padding:10px 12px;background:rgba(255,255,255,.02)}
+  .intro-ico{width:24px;height:24px;flex:0 0 24px;color:var(--acc)}
+  .intro-ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;
+    stroke-linecap:round;stroke-linejoin:round}
+  .intro-item b{display:block;font-size:13px;margin-bottom:2px}
+  .intro-item small{color:var(--dim);font-size:11.5px;line-height:1.35;display:block}
+  .intro-foot{font-size:12px;color:var(--dim);border-top:1px dashed var(--line);padding-top:12px;margin:0 0 14px}
+  .letter-topline{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10.5px;
+    letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-bottom:1px dashed var(--line);
+    padding-bottom:8px;margin-bottom:14px}
+  .letter-title{font-size:clamp(19px,3.4vw,25px);line-height:1.18;margin:4px 0 6px}
+  .letter-meta{font-size:12px;color:var(--dim);margin-bottom:12px}
+  /* лист целиком скроллится сам (.modal .sheet), поэтому внутри письма
+     второй скролл не нужен: он обрывал текст на середине фразы */
+  .letter-body{font-size:14.5px;line-height:1.6}
+  .letter-body p{margin:0 0 10px}
+  .letter-sign{text-align:right;color:var(--acc);margin:12px 0 0}
+  .letter-ps{font-size:12.5px;color:var(--dim);font-style:italic;margin:12px 0 0}
+  .letter-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:16px;
+    border-top:1px dashed var(--line);padding-top:14px}
+  /* кнопки в заголовке панели: свернуть и подвинуть (те же размеры, что у .zoomBtn).
+     Заголовок становится flex только у панелей, которые мы инструментируем, —
+     иначе длинное название в узкой колонке обрезало бы кнопки.            */
+  .panel>h2.hasPbtns{display:flex;align-items:center;gap:5px;min-width:0;position:relative}
+  .panel>h2.hasPbtns .ptitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pbtns{margin-left:auto;display:inline-flex;gap:3px;flex:0 0 auto}
+  /* «поднять/опустить» есть только у свёрнутой панели: в развёрнутой заголовок
+     узкий, и две лишние кнопки обрезали бы название. Заодно порядок удобнее
+     менять, когда виден весь список заголовков.                            */
+  .panel>h2.hasPbtns .pbtn.mv{display:none}
+  .panel.isFolded>h2.hasPbtns .pbtn.mv{display:inline-flex}
+  .pbtn{font:inherit;font-size:11px;line-height:1;padding:1px 3px;border-radius:3px;cursor:pointer;
+    background:rgba(20,14,6,.14);color:#1a1206;border:1px solid rgba(20,14,6,.45);vertical-align:middle;
+    display:inline-flex;align-items:center;justify-content:center}
+  .pbtn:hover{background:#1a1206;color:var(--acc);border-color:#1a1206}
+  .pbtn[disabled]{opacity:.35;cursor:default}
+  .panel.isFolded > *:not(h2){display:none!important}
+  .panel.isFolded > h2{margin-bottom:0}
+  @media(max-width:560px){
+    .intro-list{grid-template-columns:1fr}
+    .letter-body{font-size:14px}
+    .pbtn{padding:3px 6px}
+  }
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
+<!-- рамка-подсказка для шага «покрутите сцену»: подсвечивать сам canvas нельзя —
+     класс .tutor-target поднимает z-index, и сцена закрыла бы все панели -->
+<div id="sceneFrame" aria-hidden="true"></div>
 
 <!-- ============ ВЕРХНЯЯ ПАНЕЛЬ ============ -->
 <div id="top" class="panel">
@@ -468,8 +685,9 @@
       <button class="spd" data-s="4">4×</button>
       <button class="spd" data-s="16">16×</button>
       <button class="spd" data-s="32">32×</button>
-      <button class="spd on" data-s="64">64×</button>
+      <button class="spd" data-s="64">64×</button>
       <button class="spd" data-s="480">480×</button>
+      <button id="btnLog" title="Журнал: что случилось и когда">Журнал<span id="logBadge" hidden></span></button>
       <button id="btnPred">Прогноз</button>
       <button id="btnSave" title="Сохранить сезон (Ctrl+S)"><svg width="13" height="13" viewBox="0 0 16 16" style="vertical-align:-2px" aria-hidden="true"><path d="M2 2h9l3 3v9H2z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 2v4h6V2M5 10h6v4H5z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
       <button id="btnHelp">?</button>
@@ -482,33 +700,62 @@
   <div id="dashGrid">
     <div class="col left">
       <div class="panel" data-p="climate">
-        <h2>Климат (по датчикам)</h2>
+        <h2 title="Климат по датчикам: приборы показывают не истину, а свои показания">Климат</h2>
         <div id="gauges"></div>
+        <!-- уставки обогрева и вентиляции — здесь же, чтобы не бегать в «Параметры» -->
+        <div class="kctl" id="kctl">
+          <div class="kcRow">
+            <span>Обогрев ≥</span>
+            <input type="range" id="mcHeat" min="8" max="28" step="0.5" aria-label="Порог обогрева">
+            <b id="mcHeatV">18,0 °C</b>
+          </div>
+          <div class="kcRow">
+            <span>Вентиляция ≥</span>
+            <input type="range" id="mcVent" min="14" max="38" step="0.5" aria-label="Порог вентиляции">
+            <b id="mcVentV">24,0 °C</b>
+          </div>
+          <div class="kcRow" id="mcCo2Row">
+            <span>CO₂ ≥</span>
+            <input type="range" id="mcCo2" min="400" max="1200" step="25" aria-label="Целевой CO₂">
+            <b id="mcCo2V">600 ppm</b>
+          </div>
+        </div>
         <div class="hint" id="driftHint"></div>
       </div>
       <div class="panel" data-p="why">
-        <h2>Почему так</h2>
+        <h2>Почему так <button class="zoomBtn" data-zoom="why" title="Развернуть на весь экран"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5.6V1h4.6v1.4H2.4V5.6H1zM9 4.4V9H4.4V7.6h3.2V4.4H9z" fill="currentColor"/></svg></button></h2>
         <div id="diagnosis"></div>
       </div>
       <div class="panel" data-p="finance">
-        <h2>Экономика</h2>
+        <h2>Экономика <button class="zoomBtn" data-zoom="finance" title="Развернуть на весь экран"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5.6V1h4.6v1.4H2.4V5.6H1zM9 4.4V9H4.4V7.6h3.2V4.4H9z" fill="currentColor"/></svg></button></h2>
         <div id="finance"></div>
       </div>
       <div class="panel" data-p="risks">
-        <h2>Риски</h2>
+        <h2>Риски <button class="zoomBtn" data-zoom="risks" title="Развернуть на весь экран"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5.6V1h4.6v1.4H2.4V5.6H1zM9 4.4V9H4.4V7.6h3.2V4.4H9z" fill="currentColor"/></svg></button></h2>
         <div id="alerts"></div>
       </div>
     </div>
 
     <div id="center">
       <div class="spacer"></div>
-      <div class="panel" style="align-self:center;padding:6px 8px">
+      <div class="bottomBar">
+      <div class="panel quickBar" title="клик по плоду — сбор · по листу — обрезка · по горшку — полив · по лампе — свет">
+        <button class="btn good" id="btnHarvest">Собрать урожай</button>
+        <button class="btn" id="btnPrune" title="Обрезать нижние листья: свет и воздух к кистям">Обрезка</button>
+        <button class="btn" id="btnWaterQuick" title="Полить грядку: одна доза из бака">Полить</button>
+        <button class="btn" id="btnLampQuick">Досветка</button>
+        <button class="btn" id="btnShadeQuick">Затенение</button>
+      </div>
+      <!-- панель видов ушла вниз: сначала действие, потом камера. Кнопки узкие,
+           на телефоне остаются только символы — строка не переносится. -->
+      <div class="panel camWrap">
         <div class="camBar" id="camBar">
-          <button data-view="top">Сверху</button>
-          <button data-view="front">Фронт</button>
-          <button data-view="bed">Грядка</button>
-          <button data-view="plant">Растение</button>
-          <button data-view="free" class="on">Свободно</button><button id="btnLayer" title="Раскрасить листья по освещённости (клавиша L)">Слой света</button>
+          <button data-view="top" title="Вид сверху (клавиша 1)"><i>▤</i><span>Сверху</span></button>
+          <button data-view="front" title="Вид спереди (клавиша 2)"><i>▥</i><span>Фронт</span></button>
+          <button data-view="bed" title="Вид на грядку (клавиша 3)"><i>▦</i><span>Грядка</span></button>
+          <button data-view="plant" title="Одно растение (клавиша 4). Нажать ещё раз — следующее"><i>✿</i><span id="camPlantLabel">Растение</span></button>
+          <button data-view="free" class="on" title="Свободная камера (клавиша 5)"><i>◎</i><span>Свободно</span></button>
+          <button id="btnLayer" title="Раскрасить листья по освещённости (клавиша L)"><i>☀</i><span>Слой света</span></button>
           <span class="camNav" title="Поворот камеры — то же, что тянуть мышью или пальцем">
             <button data-cam="left" aria-label="Повернуть влево"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M7 1L2 5l5 4z" fill="currentColor"/></svg></button>
             <button data-cam="right" aria-label="Повернуть вправо"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l5 4-5 4z" fill="currentColor"/></svg></button>
@@ -520,19 +767,12 @@
           </span>
         </div>
       </div>
-      <div class="panel quickBar">
-        <button class="btn good" id="btnHarvest">Собрать урожай</button>
-        <button class="btn" id="btnPrune">Обрезать нижние листья</button>
-        <button class="btn" id="btnWaterQuick" title="Полить грядку: одна доза из бака">Полить</button>
-        <button class="btn" id="btnLampQuick">Досветка</button>
-        <button class="btn" id="btnShadeQuick">Затенение</button>
-        <span class="hint" id="sceneHint">клик по плоду — сбор · по листу — обрезка · по горшку — полив · по лампе — свет</span>
       </div>
     </div>
 
     <div class="col right">
       <div class="panel" id="mailPanel" data-p="mail">
-        <h2>Почта наставника</h2>
+        <h2>Почта наставника <button class="zoomBtn" data-zoom="mail" title="Письма и решения кампании"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5.6V1h4.6v1.4H2.4V5.6H1zM9 4.4V9H4.4V7.6h3.2V4.4H9z" fill="currentColor"/></svg></button></h2>
         <div id="mail"></div>
       </div>
       <div class="panel" data-p="goals">
@@ -542,6 +782,10 @@
       <div class="panel" data-p="missions">
         <h2>Задания</h2>
         <div id="missions"></div>
+      </div>
+      <div class="panel" data-p="log">
+        <h2>Журнал <button class="zoomBtn" data-zoom="log" title="Весь журнал на весь экран"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5.6V1h4.6v1.4H2.4V5.6H1zM9 4.4V9H4.4V7.6h3.2V4.4H9z" fill="currentColor"/></svg></button></h2>
+        <div id="log"></div>
       </div>
       <div class="panel" data-p="stock">
         <h2>Склад</h2>
@@ -558,10 +802,6 @@
       <div class="panel" data-p="contracts">
         <h2>Контракты</h2>
         <div id="contracts"></div>
-      </div>
-      <div class="panel" data-p="log">
-        <h2>Журнал</h2>
-        <div id="log"></div>
       </div>
     </div>
   </div>
@@ -593,6 +833,15 @@
 </div>
 
 <!-- ============ МОДАЛЬНЫЕ ОКНА ============ -->
+<!-- разворот длинной панели: тот же текст, но на весь экран -->
+<div id="panelZoom" class="modal">
+  <div class="sheet zoomSheet">
+    <div class="zoomTop"><h1 id="zoomTitle">Панель</h1>
+      <button class="btn" id="zoomClose">закрыть</button></div>
+    <div id="zoomBody"></div>
+  </div>
+</div>
+
 <div id="help" class="modal">
   <div class="sheet">
     <div class="obTop"><h1 style="margin:0">Как играть</h1><span class="obStep" id="obStepNo">шаг 1 из 5</span></div>
@@ -632,6 +881,8 @@
       <h3>Время и скорость</h3>
       <ul class="obList">
         <li><b>1× — один игровой час за реальную минуту</b> (сутки за 24 минуты). Дальше 4×, 16×, 32×, 64×, 480× — до суток за 3 секунды.</li>
+        <li>Сезон начинается на <b>4×</b>: на 1× первые дни тянутся, а на 480× пролетают мимо. Какую скорость выберете — с такой
+        начнётся и следующий сезон (в кампании выше 64× не поднять).</li>
         <li>Кнопка паузы подписана <b>1:1</b>: время не встаёт, просто идёт секунда за секунду, микроклимат продолжает жить.</li>
         <li><b>«Прогноз»</b> прогоняет 7/14/30 дней на копии мира и не портит ваш сезон.</li>
       </ul>
@@ -666,6 +917,15 @@
     (сутки за 24 минуты). Дальше по кнопкам: 4× — сутки за 6 минут, 16× — за 90 секунд, 32× — за 45 секунд,
     64× — за 22 секунды, 480× — сутки за 3 секунды. Пауза «1:1» — секунда за секунду. Шаг симуляции
     подстраивается под скорость, поэтому на медленных скоростях климат живёт плавно, а на быстрых не «звенит».</p>
+    <h3>Главное меню и режимы</h3>
+    <p style="margin-bottom:8px">Игра начинается с <b>главного меню</b>: <b>Обучение</b> — балкон 4 м², лёгкая сложность
+    и подсказки по шагам; <b>Кампания</b> — история со <span data-eur="100"></span> в четырёх главах;
+    <b>Свободная игра</b> — любой профиль, культура и сложность без сюжета; <b>Продолжить</b> появляется,
+    когда есть сохранение; <b>Настройки</b> — наклон камеры, валюта, звук и повторное обучение.
+    В кампании скорость ограничена <b>64×</b>: на 480× объяснения пролетают мимо.
+    При первом запуске показывается <b>вступление</b>, а перед стартом кампании открывается
+    <b>письмо тёти Розы</b> — оба экрана повторно не появляются (кнопка «Вернуться» письмо
+    не отменяет: оно вернётся при следующем старте кампании).</p>
     <h3>С чего начать</h3>
     <p style="margin-bottom:8px">1) Соберите урожай — плоды на сцене и в алертах; 2) в магазине откройте
     <b>«Бюджетный старт»</b>: термометр-гигрометр (<span data-eur="28"></span>), клейкие ловушки (<span data-eur="45"></span>), бочка воды (<span data-eur="90"></span>) —
@@ -696,6 +956,23 @@
     написано «зачем» — что она решает и почему без неё плохо. На балконе доступны термометр, ловушки, лампа-лента,
     удобрения и калибровка; обдув, EC-метр, датчики и сетка появляются в комнате; климат-контроллер, дозирование,
     работник, сервис и страховка — в теплице. В свободном сезоне ограничений нет, но подписи «зачем» остаются.</p>
+    <h3>Кампания: покупатели и репутация</h3>
+    <p style="margin-bottom:8px">Кроме писем о переездах в кампанию приходят <b>письма-события</b>: кафе просит
+    пробную поставку, покупатель заметил разницу между партиями, поставщик задерживает партию, партнёр предлагает
+    совместную логистику. Почти в каждом есть выбор с ценой: заплатить <span data-eur="45"></span> за упаковку и
+    логистику — или отказаться. Если денег не хватает, покупка не проходит, а в журнале появляется предупреждение:
+    в долг за такие решения никто не платит.</p>
+    <p style="margin-bottom:8px">Решения меняют <b>репутацию</b> — она видна в панели «Почта» рядом с главой и
+    двигает цену реализации: каждые 10 пунктов — примерно 1,5 %, но не больше <b>±6 %</b>. Репутация держится
+    в пределах ±40 и переносится в следующий сезон вместе с принятыми решениями. Следующие письма зависят
+    от прошлых: без контроля качества кафе не позовёт на регулярные закупки, без подготовленных покупателей
+    партнёр не предложит сеть.</p>
+    <p style="margin-bottom:8px">Цена выбора растёт вместе с главой: тестовая поставка кафе стоит
+    <span data-eur="45"></span> на балконе и около <span data-eur="180"></span> в «Сети» — те же 45 € там
+    уже не деньги. Если письмо пришло не вовремя (например, вы быстро прошли главу), оно <b>догонит</b>
+    вас в следующей: сюжет не теряется из-за спешки. Ответ на письмо сразу показывает в плашке, сколько
+    стоило решение и что стало с репутацией, а в журнале появляется чип «Кампания». Что уже решено, видно
+    в карточке почты: кнопка с угловыми скобками в её заголовке — там же глава, репутация и список решений.</p>
     <h3>Сеть теплиц</h3>
     <p style="margin-bottom:8px">Финальная цель кампании — не одна теплица, а сеть. Филиал — 400 м² под наёмным
     агрономом: он приносит урожай и продаёт его оптом, но берёт за это управляющего, энергию и расходники
@@ -740,23 +1017,76 @@
     <p style="margin-bottom:8px">Один EC на весь сезон — компромисс. В «Параметрах» карточка
     <b>«Питание по стадии»</b> называет фазу (рассада, вегетация, налив) и коридор EC/pH под неё с объяснением «почему».
     Кнопка «поставить» сама выставляет середину коридора. Уйти далеко от нормы фазы можно — но растение ответит
-    просадкой усвоения.</p>
+    просадкой усвоения. Фаза <b>не откатывается назад</b>: сняли весь урожай — налив остаётся наливом,
+    и рецепт не прыгает посреди сезона.</p>
+    <p style="margin-bottom:8px">Коридор сдвигает <b>пресет рецепта</b>: стандартный, вегетативный (+N), плодоношение (+K,+Ca),
+    кальциевый (ниже pH — от вершинной гнили), мягкий (рассада и жара) и интенсивный (под сильный свет и CO₂).
+    Нажмите «поставить» — EC и pH встанут в середину коридора выбранного пресета.
+    <b>Свой рецепт</b> можно вставить строкой <code>Имя | EC 2.2-2.6 | pH 5.6-5.9 | заметка</code> или JSON
+    <code>{"name":"…","ec":[2.2,2.6],"ph":[5.6,5.9]}</code>, а «скопировать мой» выдаёт такую же строку для обмена.
+    Свои рецепты сохраняются в сезоне и в браузере: новый сезон начнётся с вашей коллекции.</p>
     <h3>Себестоимость килограмма</h3>
     <p style="margin-bottom:8px">В «Экономике» есть строка <b>«себест./цена 1 кг»</b>: все расходы сезона делятся на
     собранные килограммы, справа — цена дня. Пока себестоимость ниже цены, сезон кормит; когда выше — вы доедаете склад.</p>
+    <h3>Вернуться к началу и сбросить вид</h3>
+    <p style="margin-bottom:8px">Вступление и письмо тёти Розы показываются один раз, но их можно посмотреть
+    снова: главное меню → <b>Настройки</b> → «Показать вступление» и «Показать письмо Розы». Там же кнопка
+    <b>«Сбросить вид панелей»</b> — она возвращает заводской порядок и разворачивает все панели, если вы
+    свернули лишнего.</p>
+    <h3>Панели: свернуть и переставить</h3>
+    <p style="margin-bottom:8px">В заголовке каждой панели есть кнопка <b>свернуть</b> — панель остаётся одной
+    строкой и не занимает место. У свёрнутой панели появляются <b>стрелки</b>: ими меняют порядок панелей
+    в колонке. Свёрнутость и порядок запоминаются в браузере, поэтому телефон и монитор открываются так же,
+    как вы их оставили. Кнопка с угловыми скобками по-прежнему разворачивает панель карточкой на весь экран.</p>
     <h3>Подсказки на экране</h3>
+    <p style="margin-bottom:8px"><b>Обучение идёт в вашем темпе</b>: шаг меняется только тогда, когда действие сделано,
+    и календарь его не закрывает. Нужная кнопка или карточка на каждом шаге подсвечена пульсирующей рамкой —
+    если не понимаете, чего от вас хотят, ищите рамку на экране.</p>
+    <p style="margin-bottom:8px">Порядок обучения — <b>от интерфейса к делу</b>: сцена и камера, потом режимы игры
+    (магазин, параметры, темп времени), потом настройки питания, потом две первые покупки
+    (<span data-eur="28"></span> термометр-гигрометр и <span data-eur="45"></span> клейкие ловушки) и только в конце
+    урожай, склад и «Прогноз». Обучение смотрит на оборудование: если вещь уже куплена, шаг о покупке проходит сам.
+    LED-лента за 220 € — покупка дополнительная, сначала стоит посмотреть DLI на вкладке «Сезон».</p>
     <p style="margin-bottom:8px">Панель <b>«Почему так»</b> объясняет, что сейчас ограничивает рост (свет, CO₂, питание, болезнь).
     Кнопка <b>«Слой света»</b> (клавиша L) раскрашивает листья по освещённости — видно, где полог съедает свет.
     Наведите курсор на лист или плод: покажет возраст, площадь, перехваченный свет и ассимиляцию органа.
     <b>«Цели сезона»</b> — четыре измеримых ориентира вместо абстрактного «заработать побольше».</p>
+    <h3>Риски: почему и что делать</h3>
+    <p style="margin-bottom:8px">Панель <b>«Риски»</b> сначала показывает самое плохое. У каждого риска есть
+    свёрнутый <b>«разбор»</b>: почему это случилось, чем грозит и что конкретно сделать. Пока разбор открыт,
+    панель забирает место у «Экономики», а не заставляет читать текст в окошке высотой в три строки.</p>
+    <h3>Панель целиком</h3>
+    <p style="margin-bottom:8px">У «Почему так», «Экономики» и «Рисков» в заголовке есть кнопка-стрелка:
+    она открывает панель <b>крупной карточкой поверх сцены</b> — длинный текст в узкой колонке обрезался.
+    Карточка обновляется вместе с игрой; закрыть — крестиком, щелчком по фону или <b>Esc</b>.
+    Разбор риска внутри карточки можно раскрыть: он не схлопнется.</p>
+    <h3>Обогрев и вентиляция на главном</h3>
+    <p>Под показаниями датчиков стоят два ползунка — <b>обогрев</b> и <b>вентиляция</b>, шаг 0,5 °C.
+    Это те же уставки, что в «Параметрах»: правьте там, где удобнее, числа совпадают.</p>
+    <h3>Журнал: что случилось и когда</h3>
+    <p style="margin-bottom:8px">Кнопка <b>«Журнал»</b> в шапке (на телефоне — кнопка дока) открывает список
+    событий с днём и часом: отказы и ремонты, счета, продажи, сбор урожая, перегрев, сушь, смена фазы
+    с коридором EC/pH. Сверху — фильтры: <b>Все</b>, <b>Проблемы</b> (всё плохое и спорное),
+    <b>Климат</b>, <b>Деньги</b>, <b>Урожай</b>, <b>Дела</b>. Новые аварии считаются цифрой на кнопке,
+    пока журнал не открыли. В спокойные сутки журнал молчит — пишутся только заметные события,
+    поэтому «всё хорошо» он не повторяет.</p>
     <h3>Важное про датчики</h3>
     <p>Дашборд показывает <b>показания датчиков</b>, а не истинные значения. Со временем они «плывут» — калибровка в магазине (Сервис) сбрасывает дрейф, второй комплект датчиков сигнализирует о расхождении.</p>
     <h3>Камеры, мышь и палец</h3>
     <p style="margin-bottom:8px"><b>1</b> сверху (план), <b>2</b> фронт (разрез), <b>3</b> грядка, <b>4</b> растение,
     <b>5</b> свободное вращение. В перспективных видах: тянуть мышью или пальцем — поворот, колесо или щипок двумя
     пальцами — зум, правая кнопка (или Shift) — сдвиг точки взгляда, двойной щелчок — вернуть исходный ракурс.
-    Переход между видами плавный: из «грядки» и «растения» камера выходит в свободный вид без прыжка.
+    Переход между видами мягкий и длинный (около 0,75 с, с разгоном и торможением), а переключение
+    плана, фронта и перспективы идёт через короткое затемнение сцены — поэтому вид не «щёлкает».
+    Двойной щелчок по сцене возвращает ракурс.
     Клик (без перетаскивания) по плоду — сбор, по листу — обрезка, по растению — фокус.</p>
+    <p style="margin-bottom:8px">Панель видов стоит <b>в самом низу</b>, под кнопками действий: сначала действие, потом камера.
+    Кнопки узкие — символ и подпись, на телефоне остаются только символы. <b>«Растение» при повторном нажатии листает
+    кусты по кругу</b> — на кнопке видно, какое из них в кадре («Растение 3/8»).</p>
+    <h3>«Параметры» по вкладкам</h3>
+    <p>Карточек в «Параметрах» много, поэтому они разложены по вкладкам: <b>Климат</b>, <b>Питание</b>,
+    <b>Сезон</b>, <b>Звук и вид</b>, <b>Обучение</b>, <b>Справка</b>. Выбранная вкладка запоминается —
+    игра откроется там же, где вы её закрыли.</p>
     <h3>Клавиши</h3>
     <p style="margin-bottom:8px"><b>пробел</b> — пауза (время идёт как в жизни), <b>1…5</b> — камеры,
     <b>H / B / W</b> — собрать / обрезать низ / полить, <b>D / S</b> — досветка / затенение,
@@ -769,15 +1099,19 @@
     Браузеры включают звук только после первого действия: щёлкните по игре один раз. Глушит клавиша <b>Z</b>
     или карточка «Звук» в «Параметрах» — там же громкость; настройка хранится отдельно от сейва.
     Собранный плод больше не исчезает молча: он подлетает, тает и рядом всплывает вес кисти («+6,8 кг»).</p>
-    <p style="margin-bottom:8px">Фон теплицы — тихий слой под событиями: гудит вентилятор, капает вода с листьев,
-    и громкость подложки растёт только когда в теплице действительно есть чем шуметь. Он включается и выключается
-    отдельной строкой «Фон теплицы» рядом с общим звуком.</p>
+    <p style="margin-bottom:8px">Фон — это сцена, которую выбираете вы: «Лаунж», «Природа», «Дождь», «Теплица»,
+    «Ночной сад» или тишина. Сцена играет сама, события звучат поверх неё, и громкость у них общая.
+    В сцене «Теплица» гул форточек и капель дополнительно следят за вентиляцией и влажностью субстрата.
+    Переключатель сцены — карточка «Звук» в «Параметрах».</p>
     <h3>Приложение и офлайн</h3>
     <p style="margin-bottom:8px">Игра ставится на телефон и запускается без сети: рядом с <code>index.html</code>
     лежат <code>manifest.webmanifest</code> и сервис-воркер <code>sw.js</code>. На Android/Chrome —
     меню ⋮ → «Установить приложение», на iPhone — «Поделиться» → «На экран «Домой»».
     Сохранение живёт в браузере (localStorage + копия в IndexedDB: переживает «очистить данные сайта»),
-    поэтому игру можно ещё и выгрузить файлом — кнопки «Скачать файл» и «Загрузить файл» в «Параметрах».</p>
+    поэтому игру можно ещё и выгрузить файлом — кнопки «Скачать файл» и «Загрузить файл» в «Параметрах».
+    Чужой файл игра проверяет: строки из него выводятся как текст, а не как разметка, размер ограничен
+    8 МБ, а файл с неизвестной культурой, профилем или битым списком растений не загрузится —
+    вместо этого появится понятное сообщение, и текущий сезон останется нетронутым.</p>
     <h3>Погода за окном</h3>
     <p style="margin-bottom:8px">Кроме средних норм есть режим <b>«как за окном»</b>: при старте игра берёт из открытого
     архива open-meteo фактическую температуру и облачность по выбранной точке за последний год. Нет сети — считаем
@@ -802,11 +1136,125 @@
   <div class="sheet" id="mailBox"></div>
 </div>
 
+<!-- вступление: показывается один раз, до главного меню -->
+<div id="introScreen" class="modal">
+  <div class="sheet intro-sheet">
+    <div class="intro-eyebrow"><span class="intro-dot"></span>GreenSim · симулятор тепличного хозяйства</div>
+    <div class="intro-heading">Маленькая теплица.<br><em>Большая история.</em></div>
+    <p class="intro-lead">Начни с нескольких растений, научись понимать их потребности и постепенно построй
+    своё тепличное хозяйство.</p>
+    <div class="intro-list">
+      <div class="intro-item"><span class="intro-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9"/><path d="M12 12C12 8 9 5 4 5c0 5 3 8 8 7z"/><path d="M12 15c0-3 3-6 8-6 0 4-3 7-8 6z"/></svg></span>
+        <span><b>Выращивай</b><small>Культуры, уход и урожай</small></span></div>
+      <div class="intro-item"><span class="intro-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></span>
+        <span><b>Настраивай климат</b><small>Свет, вода и температура</small></span></div>
+      <div class="intro-item"><span class="intro-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3.5l6 6-3 3-6-6z"/><path d="M11 7L4 14l6 6 7-7"/><path d="M4 20l3-3"/></svg></span>
+        <span><b>Развивай хозяйство</b><small>Покупки, техника и финансы</small></span></div>
+      <div class="intro-item"><span class="intro-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>
+        <span><b>Выбирай свой путь</b><small>Кампания или свободная игра</small></span></div>
+    </div>
+    <p class="intro-foot">Каждый день — новые решения. Каждый урожай — результат твоей заботы.</p>
+    <div style="display:flex;justify-content:flex-end"><button class="btn good" id="introGo">Войти в теплицу<span class="arr">→</span></button></div>
+  </div>
+</div>
+
+<!-- письмо тёти Розы: открывается при старте кампании, один раз -->
+<div id="campaignPrologue" class="modal">
+  <div class="sheet letter-sheet">
+    <div class="letter-topline"><span>Из дома тёти Розы</span><span>Личное</span></div>
+    <div class="letter-title">Ну что, присмотришь за моим домом?</div>
+    <div class="letter-meta">На кухонном столе, под связкой ключей</div>
+    <div class="letter-body">
+      <p>Привет, мой хороший!</p>
+      <p>Если ты читаешь это письмо, значит, я уже уехала. Дело подвернулось неожиданно — из тех, от которых
+      не отказываются. Там сейчас гораздо теплее, чем у нас, дни длиннее, а местные совершенно не умеют ждать.
+      Подробности расскажу, когда вернусь. Если вернусь с парой новых историй — считай, поездка удалась.</p>
+      <p>А пока оставляю тебе квартиру. Поливай цветочки, проветривай комнаты и, пожалуйста, не превращай кухню
+      в склад пустых коробок.</p>
+      <p>И ещё одна просьба. На балконе я оставила небольшое хозяйство — всего несколько горшков, лампу и кое-какие
+      запасы. Не пугайся: это не сложнее, чем заботиться о цветах, если не забывать смотреть на них,
+      а не только на календарь.</p>
+      <p>Тебе предстоит научиться понимать растения: хватает ли им света и воды, не слишком ли жарко или холодно,
+      чем их подкармливать и когда вмешиваться. Придётся заглядывать в датчики, следить за расходами, покупать
+      нужные вещи и решать, что важнее прямо сейчас. Сначала всё будет совсем небольшим. Потом, если пойдёт
+      хорошо, можно будет расширяться.</p>
+      <p>Не старайся сделать всё за один день. Растения не любят суеты, а хозяйство не любит покупок на последние
+      деньги. Наблюдай, проверяй, записывай выводы. Ошибки будут — главное, замечать их вовремя.</p>
+      <p>Ключи на столе. Запасной — в синей чашке у двери. Цветы доверяю тебе. И квартиру тоже.</p>
+      <p class="letter-sign">Обнимаю мысленно,<br>тётя Роза</p>
+      <p class="letter-ps">P.S. Если услышишь ночью шорох, не пугайся. В этом доме некоторые жильцы любят
+      появляться без предупреждения.</p>
+    </div>
+    <div class="letter-actions">
+      <button class="btn" id="prologueBack">Вернуться</button>
+      <button class="btn good" id="prologueGo">Я присмотрю. Начать кампанию</button>
+    </div>
+  </div>
+</div>
+
+<!-- главное меню: режим выбирается до старт-формы -->
+<div id="mainMenu" class="modal on">
+  <div class="menu-sheet">
+    <div class="menu-kicker">GreenSim · симулятор тепличного хозяйства</div>
+    <div class="menu-title">ВИРТУАЛЬНАЯ ТЕПЛИЦА</div>
+    <p class="menu-subtitle">Выберите режим — культуру, место, дату и сложность можно поменять на следующем шаге.</p>
+    <div class="menu-actions">
+      <button id="menuTraining"><span class="menu-symbol">◎</span><span><b>Обучение</b><small>Балкон, лёгкая сложность и подсказки по шагам</small></span></button>
+      <button id="menuCampaign"><span class="menu-symbol">▤</span><span><b>Кампания</b><small>История со 100 €: балкон → комната → теплица → сеть</small></span></button>
+      <button id="menuFree"><span class="menu-symbol">◆</span><span><b>Свободная игра</b><small>Любой профиль, культура и сложность, без сюжета</small></span></button>
+      <button id="menuContinue" hidden><span class="menu-symbol">▶</span><span><b>Продолжить</b><small id="menuContinueSub">Загрузить последнее сохранение</small></span></button>
+      <button id="menuSettings"><span class="menu-symbol">⚙</span><span><b>Настройки</b><small>Наклон камеры, валюта, звук и обучение</small></span></button>
+    </div>
+    <div class="menu-foot" id="menuFoot">сезон 90 дней · климат по открытым метеонормам 1991–2020</div>
+  </div>
+</div>
+
+<!-- мини-настройки из главного меню: только то, что нужно до старта -->
+<div id="mainSettings" class="modal">
+  <div class="sheet">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <h2 style="margin:0">Настройки</h2><button class="btn" id="mainSettingsClose">Закрыть</button></div>
+    <div class="card" style="margin-top:12px">
+      <div class="h"><b>Наклон камеры</b></div>
+      <div class="hint">Тянете мышь вниз — смотрите ниже; вверх — на крышу и небо.</div>
+      <button class="btn" id="menuCamInvert">наклон: обычный</button>
+    </div>
+    <div class="card">
+      <div class="h"><b>Валюта на экране</b></div>
+      <div class="hint">Меняет подписи и курс, экономика остаётся одной и той же.</div>
+      <select id="menuCurrency"><option value="eur">€ евро</option><option value="rub">₽ рубли</option></select>
+    </div>
+    <div class="card">
+      <div class="h"><b>Звук</b></div>
+      <div class="hint">Синтез в браузере, без файлов. Клавиша Z глушит и в этой игре.</div>
+      <button class="btn" id="menuSound">звук: вкл</button>
+    </div>
+    <div class="card">
+      <div class="h"><b>Знакомство</b></div>
+      <div class="hint">Вступление и письмо тёти Розы показываются один раз. Здесь их можно посмотреть снова.</div>
+      <button class="btn" id="menuIntroAgain">Показать вступление</button>
+      <button class="btn" id="menuPrologueAgain" style="margin-left:6px">Показать письмо Розы</button>
+    </div>
+    <div class="card">
+      <div class="h"><b>Панели</b></div>
+      <div class="hint">Свёрнутость и порядок панелей запоминаются в этом браузере. Кнопка возвращает заводской вид.</div>
+      <button class="btn" id="menuPanelsReset">Сбросить вид панелей</button>
+    </div>
+    <div class="card">
+      <div class="h"><b>Обучение</b></div>
+      <div class="hint">Подсказки на сцене включаются в новом сезоне сами. Здесь можно их сбросить.</div>
+      <button class="btn" id="menuTutorReset">Показать подсказки заново</button>
+    </div>
+    <p class="hint">Климат, питание, свет и автоматизация настраиваются внутри сезона — вкладка «Параметры».</p>
+  </div>
+</div>
+
 <div id="start" class="modal on">
   <div class="sheet">
     <h1>Новый сезон</h1>
     <p>Выберите капитал, культуру и сложность. От капитала зависит площадь теплицы, цена реализации и постоянные расходы.
-    На <b>лёгкой</b> сложности балкон стартует уже с утеплителем на рамах и обогревателем 0,6 кВт — покупать их не нужно.</p>
+    На <b>лёгкой</b> сложности балкон стартует уже с утеплителем на рамах и обогревателем 0,6 кВт — покупать их не нужно.
+    В холодном регионе (зима в среднем ниже −4 °C) этот комплект стоит с первого дня на любой сложности, в кампании тоже.</p>
     <div id="resumeBox"></div>
     <h3>1. Режим</h3>
     <div class="grid" id="campPick" style="grid-template-columns:1fr 1fr"></div>
@@ -840,7 +1288,8 @@
 <!-- обучение: короткие шаги на первые дни -->
 <div id="tutor">
   <div class="ttl"><span id="tutorStep">Шаг 1 из 7</span>
-    <span class="acts"><button id="tutorFold" title="Свернуть/развернуть подсказку">свернуть</button>
+    <span class="acts"><button id="tutorNext" hidden title="Понятно, дальше">понятно</button>
+    <button id="tutorFold" title="Свернуть/развернуть подсказку">свернуть</button>
     <button id="tutorSkip" title="Пропустить обучение">пропустить</button></span></div>
   <div id="tutorText"></div>
   <div class="dots" id="tutorDots"></div>

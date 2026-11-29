@@ -7,6 +7,7 @@ const { shotFile } = require('./paths');
   const p = await b.newPage({viewport:{width:1280,height:900}});
   p.on('pageerror', e=>console.log('PAGEERROR', e.message));
   await p.goto('http://localhost:8080/index.html?l='+Date.now(), {waitUntil:'domcontentloaded', timeout:60000});
+  await p.evaluate(()=>{ try{ window.VG && VG.menu(false); }catch(e){} });   // главное меню закрываем: тест работает со старт-формой
   await p.waitForTimeout(600);
   await p.evaluate(()=>{ try{localStorage.clear();}catch(e){} });
   // старт сезона
