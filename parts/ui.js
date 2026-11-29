@@ -2795,8 +2795,13 @@ document.addEventListener('visibilitychange', ()=>{
   try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
   const clampPos=()=>{
     const r=dock.getBoundingClientRect(),pad=6;
+    const mobile=window.matchMedia('(max-width:720px)').matches;
+    const topInset=mobile?(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topH'))||112)+8+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-top)')))||0):pad;
+    const bottomInset=mobile?72+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-bottom)')))||0):pad;
+    const minTop=Math.min(topInset,Math.max(pad,window.innerHeight-r.height-pad));
+    const maxTop=Math.max(minTop,window.innerHeight-r.height-bottomInset);
     const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,r.left));
-    const top=Math.max(pad,Math.min(window.innerHeight-r.height-pad,r.top));
+    const top=Math.max(minTop,Math.min(maxTop,r.top));
     dock.style.left=left+'px';dock.style.top=top+'px';dock.style.transform='none';
   };
   const persist=()=>{
