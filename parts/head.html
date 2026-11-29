@@ -1354,6 +1354,16 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     }
     #center>.controlDock.is-dragging{overflow:hidden!important}
   }
+
+  /* Пользовательская позиция должна иметь приоритет над стартовыми left/top
+     мобильной раскладки, объявленными выше через !important. */
+  @media(max-width:720px){
+    #center>.controlDock.user-positioned{
+      left:var(--dock-user-left,6px)!important;
+      top:var(--dock-user-top,calc(var(--topH) + env(safe-area-inset-top) + 14px))!important;
+      right:auto!important;bottom:auto!important;
+    }
+  }
 </style>
 </head>
 <body>
