@@ -104,6 +104,13 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c ? '✅ ' : '❌ ') +
      'письмо открывается с первого нажатия', btnTest.modalOpen ? 'модалка открыта' : 'не открылась');
   ok(!btnTest.hoverTransform, 'наведение не сдвигает кнопку (нет transform в :hover)', btnTest.hoverTransform || 'чисто');
 
+  // Закрываем заставку: она перекрывает панель и перехватывает реальные
+  // pointer-события, хотя программный startBtn.click() запускает игру.
+  await page.evaluate(()=>{
+    document.getElementById('introScreen')?.classList.remove('on');
+    document.getElementById('mainMenu')?.classList.remove('on');
+    document.body.classList.remove('menu-open');
+  });
   // ---------- плавающая панель: режимы камеры и перетаскивание ----------
   const dock = page.locator('#controlDock');
   const grip = page.locator('#dockGrip');
