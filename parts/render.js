@@ -507,7 +507,7 @@ function drawScene(){
             {x:CFG.floorW,y:CFG.ridgeY,z:CFG.floorD/2},{x:CFG.floorW,y:CFG.eaveY,z:0}],
            'rgba(160,215,240,.04)','#0a0806',2.2);
     }
-  } else if (orthoTop){  } else if (orthoTop){
+  } else if (orthoTop){
     // план: сетка 1 м и подписи рядов
     ctx.strokeStyle='rgba(122,216,160,.08)'; ctx.lineWidth=1;
     for (let x=0;x<=CFG.floorW;x++) line3({x,y:0,z:0},{x,y:0,z:CFG.floorD},'rgba(122,216,160,.09)',1);
