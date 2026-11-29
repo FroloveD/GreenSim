@@ -2791,12 +2791,12 @@ document.addEventListener('visibilitychange', ()=>{
   const dock=$('controlDock'), grip=$('dockGrip'), rotate=$('dockRotate');
   if(!dock||!grip||!rotate)return;
   const KEY='greensim.controlDock.v1';
-  const isMobile=()=>window.matchMedia?isMobile():window.innerWidth<=720;
+  const isMobile=()=>window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
   let saved={};
   try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
   const clampPos=()=>{
     const r=dock.getBoundingClientRect(),pad=6;
-    const mobile=window.matchMedia('(max-width:720px)').matches;
+    const mobile=isMobile();
     const topInset=mobile?(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topH'))||112)+8+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-top)')))||0):pad;
     const bottomInset=mobile?72+((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-bottom)')))||0):pad;
     const minTop=Math.min(topInset,Math.max(pad,window.innerHeight-r.height-pad));
