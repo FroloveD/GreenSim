@@ -2788,8 +2788,9 @@ document.addEventListener('visibilitychange', ()=>{
    Перетаскивание за маркер; поворот переключает горизонтальный/вертикальный вид.
    Координаты и ориентация сохраняются локально на устройстве. */
 (function initControlDock(){
-  const dock=$('controlDock'), grip=$('dockGrip'), rotate=$('dockRotate');
+  const dock=$('controlDock'), grip=$('dockGrip'), rotate=$('dockRotate'), viewToggle=$('dockViewToggle');
   if(!dock||!grip||!rotate)return;
+  if(viewToggle){viewToggle.addEventListener('click',()=>{const open=!dock.classList.contains('view-open');dock.classList.toggle('view-open',open);viewToggle.setAttribute('aria-expanded',String(open));viewToggle.title=open?'Скрыть режимы вида':'Показать режимы вида';});}
   const KEY='greensim.controlDock.v2';
   const LEGACY_KEY='greensim.controlDock.v1';
   const isMobile=()=>window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
@@ -2829,8 +2830,10 @@ document.addEventListener('visibilitychange', ()=>{
     rotate.title=dock.dataset.orientation==='vertical'?'Сделать панель горизонтальной':'Сделать панель вертикальной';
     if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}
   };
-  setOrientation(saved.orientation||(isMobile()?'vertical':'horizontal'));
-  if(Number.isFinite(+saved.left)&&Number.isFinite(+saved.top)){
+  // На телефоне ориентация панели не зависит от старых сохранённых настроек:
+  // всегда вертикальная, прокручиваемая, в безопасной зоне слева.
+  setOrientation(isMobile()?'vertical':(saved.orientation||'horizontal'));
+  if(!isMobile() && Number.isFinite(+saved.left)&&Number.isFinite(+saved.top)){
     dock.style.left=saved.left+'px';dock.style.top=saved.top+'px';dock.style.transform='none';
   } else if(isMobile()){
     dock.style.left='6px';dock.style.top='120px';dock.style.transform='none';
@@ -2861,7 +2864,7 @@ document.addEventListener('visibilitychange', ()=>{
   };
   grip.addEventListener('pointerup',stopDrag);
   grip.addEventListener('pointercancel',stopDrag);
-  window.addEventListener('resize',()=>{if(dock.style.left){clampPos();persist();}});
+  window.addEventListener('resize',()=>{if(isMobile()){setOrientation('vertical');dock.style.left='6px';}if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}});
 })();
 
 /* ---------------- запуск ---------------- */
