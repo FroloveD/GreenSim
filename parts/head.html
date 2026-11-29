@@ -1342,6 +1342,18 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
       z-index:30!important;cursor:grab!important}
   }
 
+
+  /* Mobile first-frame layout + reliable drag handle. Keep sound controls
+     in Settings and the in-game toolbar; the start menu has no sound widget. */
+  @media(max-width:720px){
+    #center>.controlDock{pointer-events:auto!important}
+    #center>.controlDock>.dockGrip{
+      pointer-events:auto!important;position:sticky!important;top:0!important;
+      z-index:100!important;touch-action:none!important;user-select:none!important;
+      -webkit-user-select:none!important;-webkit-touch-callout:none;
+    }
+    #center>.controlDock.is-dragging{overflow:hidden!important}
+  }
 </style>
 </head>
 <body>
