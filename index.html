@@ -477,14 +477,10 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
 .story-actions .btn{min-width:140px}
 @media(max-width:560px){.story-grid{grid-template-columns:1fr}.story-sheet{padding:18px!important}.story-sheet .menu-title{font-size:27px}}
 #mainMenu .menu-sheet{width:min(560px,94vw);max-height:90vh;overflow:auto;padding:clamp(22px,5vw,42px);border:1px solid var(--line);border-radius:18px;background:var(--panel);box-shadow:0 20px 70px #0008}
-.menu-sound-controls{margin-top:14px;padding:13px 15px;border:1px solid var(--line);border-radius:11px;background:var(--card)}
-.menu-sound-head,.menu-sound-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.menu-sound-head{font-weight:700;margin-bottom:10px}
-.menu-sound-row{font-size:12px;color:var(--dim);margin-top:8px}
+.menu-sound-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:var(--dim);margin-top:8px}
 .menu-sound-row select{max-width:58%;min-width:145px}
 .menu-sound-row input[type=range]{width:55%;min-width:120px}
 .menu-sound-row label{flex:1}
-#btnSoundToggle,#btnSoundSettings{min-width:34px;padding:6px 8px;font-size:14px}
 @media(max-width:560px){.menu-sound-row{align-items:flex-start;flex-wrap:wrap}.menu-sound-row select,.menu-sound-row input[type=range]{max-width:100%;width:100%}}
 
 .menu-kicker{font-size:11px;letter-spacing:.18em;color:var(--dim);text-transform:uppercase}
@@ -1105,7 +1101,6 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;
     scrollbar-width:thin;padding:2px 2px 4px;margin:0 -2px;
   }
-  #mainMenu .playful-menu>.menu-scroll-area>.menu-sound-controls{margin-top:12px;}
   #mainMenu .playful-menu>.menu-scroll-area>.menu-footer{margin:14px 0 0;padding-bottom:2px;}
   @media(max-height:700px){
     #mainMenu.modal>.menu-sheet.playful-menu{padding:clamp(12px,3vh,22px) clamp(16px,4vw,28px)!important;}
@@ -1134,7 +1129,6 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     #mainMenu .playful-menu .menu-actions .menu-symbol{width:28px!important;height:28px!important;font-size:17px!important;}
     #mainMenu .playful-menu .menu-actions button b{font-size:12px!important;}
     #mainMenu .playful-menu .menu-actions button small{display:none!important;}
-    #mainMenu .playful-menu .menu-scroll-area>.menu-sound-controls{padding:8px 10px;margin-top:7px;}
     #mainMenu .playful-menu .menu-scroll-area>.menu-footer{margin-top:7px;padding-top:7px;font-size:10px;}
   }
 
@@ -1311,8 +1305,8 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     #dashGrid{top:calc(var(--topH) + env(safe-area-inset-top) + 8px)!important;left:0!important;right:0!important;bottom:calc(56px + env(safe-area-inset-bottom))!important}
     #center{justify-content:flex-end!important}
     #center>.controlDock{position:fixed!important;left:6px!important;right:auto!important;top:calc(var(--topH) + env(safe-area-inset-top) + 14px)!important;
-      bottom:calc(62px + env(safe-area-inset-bottom))!important;transform:none!important;width:48px!important;min-width:48px!important;max-width:48px!important;
-      height:auto!important;max-height:none!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;
+      bottom:auto!important;transform:none!important;width:48px!important;min-width:48px!important;max-width:48px!important;
+      height:auto!important;max-height:calc(100dvh - var(--topH) - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;
       gap:5px!important;padding:4px!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;
       -webkit-overflow-scrolling:touch;touch-action:pan-y!important;pointer-events:auto!important;z-index:65!important}
     #center>.controlDock>.dockGrip{position:sticky!important;top:0!important;z-index:10;flex:0 0 30px!important;width:36px!important;min-width:36px!important;
@@ -1337,6 +1331,15 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     #top .metric b{font-size:8px!important} #top .speeds button{min-height:23px!important;padding:2px 5px!important}
     #center>.controlDock{top:calc(var(--topH) + env(safe-area-inset-top) + 8px)!important;bottom:calc(54px + env(safe-area-inset-bottom))!important}
     #dashGrid{bottom:calc(50px + env(safe-area-inset-bottom))!important}
+  }
+
+
+  /* Захват панели: отдельная зона drag, не конкурирующая с прокруткой списка. */
+  @media(max-width:720px){
+    #center>.controlDock{bottom:auto!important;max-height:calc(100dvh - var(--topH) - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important}
+    #center>.controlDock>.dockGrip{position:relative!important;align-self:center!important;flex:0 0 34px!important;
+      width:38px!important;height:34px!important;min-height:34px!important;touch-action:none!important;pointer-events:auto!important;
+      z-index:30!important;cursor:grab!important}
   }
 
 </style>
@@ -1429,8 +1432,6 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
       <button class="spd" data-s="480">480×</button>
       <button id="btnPred">Прогноз</button>
       <button id="btnSave" title="Сохранить сезон (Ctrl+S)"><svg width="13" height="13" viewBox="0 0 16 16" style="vertical-align:-2px" aria-hidden="true"><path d="M2 2h9l3 3v9H2z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 2v4h6V2M5 10h6v4H5z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
-      <button id="btnSoundToggle" type="button" title="Включить или выключить звук" aria-label="Выключить звук" aria-pressed="true">🔊</button>
-      <button id="btnSoundSettings" type="button" title="Настройки звука" aria-label="Открыть настройки звука">⚙</button>
       <button id="btnHelp">?</button>
     </div>
   </div>
@@ -5960,11 +5961,6 @@ function bindSoundControls(){
     if(p)p.onchange=()=>{SFX.setPreset(p.value);if(SFX.on&&p.value!=='off')SFX.arm();syncSoundControls();};
     if(v)v.oninput=()=>{SFX.setVol(v.value/100);syncSoundControls();};
   });
-  const toolbarSettings=$('btnSoundSettings');
-  if(toolbarSettings)toolbarSettings.onclick=()=>{
-    $('mainSettings').classList.add('on');
-    setTimeout(()=>{const card=$('mainSoundCard');if(card)card.scrollIntoView({behavior:'smooth',block:'center'});},0);
-  };
   syncSoundControls();
 }
 
@@ -8481,27 +8477,45 @@ document.addEventListener('visibilitychange', ()=>{
     requestAnimationFrame(()=>{clampPos();persist();});
   });
   let drag=null;
-  grip.addEventListener('pointerdown',e=>{
-    if(e.button!==undefined&&e.button!==0)return;
+  const beginDrag=(x,y,pointerId)=>{
     const r=dock.getBoundingClientRect();
-    drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};
+    drag={x,y,left:r.left,top:r.top,pointerId};
+    dock.style.bottom='auto';
     dock.classList.add('is-dragging');
-    grip.setPointerCapture?.(e.pointerId);
-    e.preventDefault();
-  });
-  grip.addEventListener('pointermove',e=>{
+  };
+  const moveDrag=(x,y)=>{
     if(!drag)return;
     const r=dock.getBoundingClientRect(),pad=6;
-    const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,drag.left+e.clientX-drag.x));
-    const top=Math.max(pad,Math.min(window.innerHeight-r.height-pad,drag.top+e.clientY-drag.y));
-    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.transform='none';
-  });
-  const stopDrag=()=>{
-    if(!drag)return;drag=null;dock.classList.remove('is-dragging');clampPos();persist();
+    const left=Math.max(pad,Math.min(window.innerWidth-r.width-pad,drag.left+x-drag.x));
+    const top=Math.max(6,Math.min(window.innerHeight-r.height-6,drag.top+y-drag.y));
+    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.bottom='auto';dock.style.transform='none';
   };
-  grip.addEventListener('pointerup',stopDrag);
-  grip.addEventListener('pointercancel',stopDrag);
-  window.addEventListener('resize',()=>{if(isMobile()){setOrientation('vertical');dock.style.left='6px';}if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}});
+  const stopDrag=()=>{
+    if(!drag)return;
+    drag=null;dock.classList.remove('is-dragging');clampPos();persist();
+  };
+  // Мышь/стилус: слушаем перемещение на document, чтобы не терять drag за пределами ручки.
+  grip.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='touch'||(e.button!==undefined&&e.button!==0))return;
+    beginDrag(e.clientX,e.clientY,e.pointerId);
+    try{grip.setPointerCapture(e.pointerId);}catch(_){}
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove',e=>{if(drag&&drag.pointerId===e.pointerId)moveDrag(e.clientX,e.clientY);});
+  document.addEventListener('pointerup',e=>{if(drag&&drag.pointerId===e.pointerId)stopDrag();});
+  document.addEventListener('pointercancel',e=>{if(drag&&drag.pointerId===e.pointerId)stopDrag();});
+  // Touch: prevent native scrolling only while the user grabs the handle.
+  grip.addEventListener('touchstart',e=>{
+    if(!e.touches||!e.touches.length)return;
+    const t=e.touches[0];beginDrag(t.clientX,t.clientY,'touch');e.preventDefault();
+  },{passive:false});
+  document.addEventListener('touchmove',e=>{
+    if(!drag||drag.pointerId!=='touch'||!e.touches||!e.touches.length)return;
+    const t=e.touches[0];moveDrag(t.clientX,t.clientY);e.preventDefault();
+  },{passive:false});
+  document.addEventListener('touchend',()=>{if(drag&&drag.pointerId==='touch')stopDrag();});
+  document.addEventListener('touchcancel',()=>{if(drag&&drag.pointerId==='touch')stopDrag();});
+  window.addEventListener('resize',()=>{if(isMobile()){setOrientation('vertical');dock.style.left='6px';dock.style.bottom='auto';}if(dock.style.left){requestAnimationFrame(()=>{clampPos();persist();});}});
 })();
 
 /* ---------------- запуск ---------------- */
