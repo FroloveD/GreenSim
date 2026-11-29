@@ -1137,6 +1137,151 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     #mainMenu .playful-menu .menu-scroll-area>.menu-sound-controls{padding:8px 10px;margin-top:7px;}
     #mainMenu .playful-menu .menu-scroll-area>.menu-footer{margin-top:7px;padding-top:7px;font-size:10px;}
   }
+
+  /* GreenSim mobile UX refresh: clear hierarchy, compact header, focused scene. */
+  @media(max-width:720px){
+    :root{--topH:98px}
+    #top{
+      position:fixed;top:4px;left:4px;right:4px;z-index:70;
+      display:grid!important;grid-template-columns:minmax(0,1fr);
+      grid-template-rows:auto auto;grid-template-areas:"nav" "stats";
+      align-items:center;gap:5px;padding:6px 7px!important;
+      height:auto!important;min-height:0!important;max-height:none!important;
+      overflow:hidden!important;border-radius:7px;
+      background:rgba(35,27,18,.97)!important;
+      box-shadow:3px 3px 0 rgba(0,0,0,.65);
+    }
+    #top>.tabs{
+      grid-area:nav;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));
+      width:100%;min-width:0;gap:4px;margin:0!important;
+    }
+    #top .tabs button{
+      min-width:0;width:100%;padding:6px 3px!important;
+      font-size:10px!important;line-height:1.1;text-align:center;
+      white-space:nowrap;border:1px solid rgba(255,194,26,.16);
+      border-radius:4px;background:#2a2016;color:#d9c5a4;
+    }
+    #top .tabs button.on{
+      background:#ffc21a!important;color:#21170e!important;
+      border:2px solid #100b06!important;box-shadow:2px 2px 0 #100b06;
+    }
+    #top>.metrics{
+      grid-area:stats;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));
+      grid-template-areas:"day date money climate" "speeds speeds speeds speeds";
+      align-items:center;gap:4px 6px;width:100%;min-width:0;max-width:100%;
+      margin:0!important;flex:none!important;
+    }
+    #top .metric{min-width:0;overflow:hidden;line-height:1.08}
+    #top .metric:nth-child(1){grid-area:day}
+    #top .metric:nth-child(2){grid-area:date}
+    #top .metric.money{grid-area:money}
+    #top .metric.climate{grid-area:climate}
+    #top .metric b{font-size:10px!important;line-height:1.15;white-space:nowrap}
+    #top .metric span{font-size:7px!important;line-height:1.1;letter-spacing:.15px}
+    #top .metric.crop,#top .metric.profit{display:none!important}
+    #top>.metrics>.speeds{
+      grid-area:speeds;display:flex!important;flex-wrap:nowrap!important;
+      justify-content:space-between;gap:4px;width:100%;min-width:0;max-width:100%;
+      margin:0;padding:2px 0 1px;overflow-x:auto;overflow-y:hidden;
+      scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x;
+    }
+    #top>.metrics>.speeds::-webkit-scrollbar{display:none}
+    #top .speeds button{
+      flex:0 0 30px;min-width:30px;height:28px;min-height:28px;
+      padding:3px!important;font-size:9px!important;line-height:1;
+      border-radius:4px;box-shadow:2px 2px 0 #100b06;
+    }
+    #top .speeds #btnPred,#top .speeds #btnSave,#top .speeds #btnSoundSettings{display:none!important}
+    #top .speeds #btnSoundToggle,#top .speeds #btnHelp{display:flex!important;align-items:center;justify-content:center}
+    #dashGrid{
+      top:calc(var(--topH) + 9px + env(safe-area-inset-top))!important;
+      left:4px!important;right:4px!important;bottom:58px!important;
+      grid-template-columns:minmax(0,1fr)!important;
+    }
+    #center{min-width:0;min-height:0}
+    #center>.spacer{display:none!important}
+    #center>.controlDock{
+      position:fixed!important;left:6px!important;
+      top:calc(var(--topH) + 13px + env(safe-area-inset-top))!important;
+      bottom:calc(66px + env(safe-area-inset-bottom))!important;
+      width:52px!important;max-width:52px!important;height:auto!important;
+      max-height:none!important;min-height:0!important;
+      transform:none!important;box-sizing:border-box;
+      display:flex!important;flex-direction:column!important;align-items:center!important;
+      justify-content:flex-start!important;gap:5px!important;
+      padding:5px 4px!important;overflow-x:hidden!important;overflow-y:auto!important;
+      overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+      touch-action:pan-y;scrollbar-width:thin;pointer-events:auto!important;
+      z-index:52;border:2px solid #100b06!important;border-radius:6px!important;
+      background:rgba(35,27,18,.96)!important;box-shadow:4px 4px 0 rgba(0,0,0,.58)!important;
+    }
+    #center>.controlDock>.dockGrip{
+      position:sticky!important;top:0!important;z-index:12;flex:0 0 30px!important;
+      width:36px!important;min-width:36px!important;height:30px!important;min-height:30px!important;
+      align-self:center!important;margin:0 0 2px!important;
+      border:2px solid #100b06!important;background:#ffc21a!important;color:#20160c!important;
+      box-shadow:2px 2px 0 #100b06!important;border-radius:4px!important;
+      touch-action:none!important;cursor:grab;
+    }
+    #center>.controlDock>.camBar,#center>.controlDock>.quickBar{
+      display:flex!important;flex:0 0 auto!important;flex-direction:column!important;
+      flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;
+      width:100%!important;min-width:0!important;max-width:none!important;
+      gap:5px!important;overflow:visible!important;padding:0!important;
+      pointer-events:auto!important;
+    }
+    #center>.controlDock .camBar>button,
+    #center>.controlDock .quickBar>.quick-icon{
+      flex:0 0 38px!important;width:38px!important;min-width:38px!important;max-width:38px!important;
+      height:38px!important;min-height:38px!important;padding:5px!important;
+      display:flex!important;align-items:center!important;justify-content:center!important;
+      border-radius:5px!important;
+    }
+    #center>.controlDock .camBar>button svg,
+    #center>.controlDock .quickBar>.quick-icon svg{width:22px!important;height:22px!important}
+    #center>.controlDock .camBar .camNav{
+      display:grid!important;grid-template-columns:repeat(2,1fr)!important;
+      width:100%!important;gap:4px!important;margin:0!important;padding:0!important;border:0!important;
+    }
+    #center>.controlDock .camBar .camNav button{
+      width:17px!important;min-width:17px!important;height:29px!important;min-height:29px!important;
+      flex:0 0 29px!important;padding:2px!important;
+    }
+    #center>.controlDock>.dockRotate{
+      position:sticky!important;bottom:0!important;z-index:12;flex:0 0 30px!important;
+      width:36px!important;min-width:36px!important;height:30px!important;min-height:30px!important;
+      align-self:center!important;margin-top:2px!important;
+      background:#302416!important;border:2px solid #100b06!important;
+      box-shadow:2px 2px 0 #100b06!important;
+    }
+    #tutor{
+      top:calc(var(--topH) + 10px + env(safe-area-inset-top))!important;
+      left:66px!important;right:8px!important;width:auto!important;max-width:none!important;
+      transform:translateY(-6px)!important;z-index:58;
+    }
+    #tutor.on{transform:translateY(0)!important}
+    #dock{
+      left:5px!important;right:5px!important;bottom:calc(5px + env(safe-area-inset-bottom))!important;
+      z-index:65;padding:4px!important;gap:4px!important;
+      display:flex!important;overflow-x:auto!important;overflow-y:hidden!important;
+      scrollbar-width:none;
+    }
+    #dock::-webkit-scrollbar{display:none}
+    #dock button{flex:1 0 auto!important;min-width:62px!important;padding:7px 5px!important;font-size:9px!important}
+    #toast{top:calc(var(--topH) + 8px + env(safe-area-inset-top))!important;bottom:auto!important;left:66px!important}
+    #pred{top:calc(var(--topH) + 10px + env(safe-area-inset-top))!important}
+  }
+  @media(max-width:380px){
+    #top .tabs button{font-size:9px!important;padding:6px 1px!important}
+    #top .metric b{font-size:9px!important}
+    #center>.controlDock{width:48px!important;max-width:48px!important}
+    #center>.controlDock .camBar>button,#center>.controlDock .quickBar>.quick-icon{
+      flex-basis:35px!important;width:35px!important;min-width:35px!important;max-width:35px!important;
+      height:35px!important;min-height:35px!important;
+    }
+    #dock button{min-width:56px!important;font-size:8.5px!important}
+  }
+
 </style>
 </head>
 <body>
