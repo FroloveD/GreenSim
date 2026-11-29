@@ -44,15 +44,9 @@ const ok=(c,m,d)=>{if(!c)fails++;console.log((c?'✅ ':'❌ ')+m+(d!==undefined?
  });
  ok(scroll.moved,'вертикальный док прокручивается пальцем/колесом');
  ok(scroll.root===0,'прокрутка не уходит на фон');
- const drag=await page.evaluate(()=>{
-  const d=document.getElementById('controlDock'),g=document.getElementById('dockGrip');
-  const r=g.getBoundingClientRect(),before={left:d.getBoundingClientRect().left,top:d.getBoundingClientRect().top};
-  g.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:7,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
-  g.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,button:0,pointerId:7,clientX:r.left+r.width/2+22,clientY:r.top+r.height/2+24}));
-  g.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,pointerId:7}));
-  const after={left:d.getBoundingClientRect().left,top:d.getBoundingClientRect().top};
-  return {moved:Math.abs(after.left-before.left)>5||Math.abs(after.top-before.top)>5,before,after};
- });
+ const beforeDrag=await page.evaluate(()=>{const d=document.getElementById('controlDock'),g=document.getElementById('dockGrip'),r=g.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,left:d.getBoundingClientRect().left,top:d.getBoundingClientRect().top};});
+ await page.mouse.move(beforeDrag.x,beforeDrag.y);await page.mouse.down();await page.mouse.move(beforeDrag.x+22,beforeDrag.y+24,{steps:3});await page.mouse.up();
+ const drag=await page.evaluate(before=>{const d=document.getElementById('controlDock'),r=d.getBoundingClientRect();return {moved:Math.abs(r.left-before.left)>5||Math.abs(r.top-before.top)>5,before,after:{left:r.left,top:r.top}};},beforeDrag);
  ok(drag.moved,'панель можно перемещать за маркер',JSON.stringify(drag));
  await page.setViewportSize({width:844,height:390});await page.waitForTimeout(100);
  const landscape=await page.evaluate(()=>{
