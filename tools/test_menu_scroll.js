@@ -90,7 +90,9 @@ const ok = (condition, label, detail) => {
   }
   ok(layouts.every(x=>x.titleVisible&&x.actionsVisible&&x.menuFits),
      'адаптация portrait, compact portrait и landscape',JSON.stringify(layouts));
-  // Проверяем уже игровую раскладку, а не только экран главного меню.
+  // Проверяем игровую раскладку на обычном портретном экране телефона.
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForTimeout(80);
   await page.evaluate(()=>{
     document.getElementById('mainMenu')?.classList.remove('on');
     document.body.classList.remove('menu-open');
@@ -104,7 +106,8 @@ const ok = (condition, label, detail) => {
     const tabRects=tabButtons.map(b=>b.getBoundingClientRect());
     const dock=document.getElementById('controlDock');
     const grip=document.getElementById('dockGrip');
-    const rotate=document.getElementById('dockRotate');
+    const viewToggle=document.getElementById('dockViewToggle');
+    const frontButton=document.querySelector('#camBar [data-view="front"]');
     const speeds=top.querySelector('.speeds');
     return {
       topHeight:top.getBoundingClientRect().height,
@@ -119,7 +122,9 @@ const ok = (condition, label, detail) => {
       gripVisible:grip.getBoundingClientRect().top>=dock.getBoundingClientRect().top &&
         grip.getBoundingClientRect().bottom<=dock.getBoundingClientRect().bottom,
       gripPointer:getComputedStyle(grip).pointerEvents,
-      rotateVisible:rotate.getBoundingClientRect().width>0
+      viewToggleVisible:viewToggle.getBoundingClientRect().width>0,
+      frontRemoved:!frontButton,
+      dockWithinPortrait:dock.getBoundingClientRect().top>=top.getBoundingClientRect().bottom && dock.getBoundingClientRect().bottom<=innerHeight-50
     };
   });
   ok(gameLayout.topHeight<120,'мобильная шапка компактна',gameLayout.topHeight+' px');
@@ -132,13 +137,23 @@ const ok = (condition, label, detail) => {
      'длинная панель прокручивается внутри себя',gameLayout.dockScrollHeight+' / '+gameLayout.dockHeight);
   ok(gameLayout.gripVisible&&gameLayout.gripPointer!=='none',
      'ручка перемещения остаётся доступной',gameLayout.gripPointer);
-  ok(gameLayout.rotateVisible,'кнопка смены ориентации доступна');
+  ok(gameLayout.viewToggleVisible,'режимы вида скрыты за отдельной пиктограммой');
+  ok(gameLayout.frontRemoved,'фронтальный вид полностью удалён из интерфейса');
+  ok(gameLayout.dockWithinPortrait,'панель инструментов размещена в портретной области экрана');
   const dockScroll=await page.evaluate(()=>{
     const dock=document.getElementById('controlDock');
     dock.scrollTop=60;
     return dock.scrollTop>0;
   });
   ok(dockScroll,'внутренняя прокрутка инструментов работает');
+  const viewToggleWorks=await page.evaluate(()=>{
+    const dock=document.getElementById('controlDock'),toggle=document.getElementById('dockViewToggle');
+    toggle.click(); const opened=dock.classList.contains('view-open')&&toggle.getAttribute('aria-expanded')==='true';
+    toggle.click(); const closed=!dock.classList.contains('view-open')&&toggle.getAttribute('aria-expanded')==='false';
+    return opened&&closed;
+  });
+  ok(viewToggleWorks,'пиктограмма режимов вида открывает и закрывает список');
+
   ok(errors.length===0,'нет ошибок JavaScript',errors.join(' | ')||'чисто');
 
   await browser.close();
