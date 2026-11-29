@@ -2110,7 +2110,7 @@ function toFreeKeepingView(){
 function setCamMode(mode){
   tutorFlags.cam = true;
   camTween = null;
-  if (mode === 'top' || mode === 'front'){ cam.mode = mode; syncCamBar(); return; }
+  if (mode === 'top'){ cam.mode = mode; syncCamBar(); return; }
   const pr = camPreset(mode);
   if (mode === 'free' && cam.mode === 'free') return;   // уже свободный — ничего не дёргаем
   cam.mode = mode;
@@ -2258,7 +2258,7 @@ document.querySelectorAll('#camBar [data-view]').forEach(b=>b.onclick=()=>{
 });
 window.addEventListener('keydown', e=>{
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-  const map = {'1':'top','2':'front','3':'bed','4':'plant','5':'free'};
+  const map = {'1':'top','2':'bed','3':'plant','4':'free'};
   if (e.key.toLowerCase()==='l'){ toggleLayer(); return; }
   if (e.key.toLowerCase()==='z'){ toggleSound(); return; }
   if (map[e.key]) setCamMode(map[e.key]);
