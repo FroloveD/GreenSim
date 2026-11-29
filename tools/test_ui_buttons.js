@@ -104,6 +104,30 @@ const ok = (c, m, extra)=>{ if (!c) fails++; console.log((c ? '✅ ' : '❌ ') +
      'письмо открывается с первого нажатия', btnTest.modalOpen ? 'модалка открыта' : 'не открылась');
   ok(!btnTest.hoverTransform, 'наведение не сдвигает кнопку (нет transform в :hover)', btnTest.hoverTransform || 'чисто');
 
+  // ---------- плавающая панель: режимы камеры и перетаскивание ----------
+  const dock = page.locator('#controlDock');
+  const grip = page.locator('#dockGrip');
+  const viewToggle = page.locator('#dockViewToggle');
+  const dockBefore = await dock.boundingBox();
+  await viewToggle.click();
+  const viewExpanded = await page.locator('#camBar').isVisible();
+  const dockAfterToggle = await dock.boundingBox();
+  ok(viewExpanded, 'кнопка видов раскрывает только список ракурсов');
+  ok(dockBefore && dockAfterToggle && Math.abs(dockBefore.x-dockAfterToggle.x)<2,
+     'раскрытие ракурсов не перемещает панель');
+  await viewToggle.click();
+  const beforeDrag = await dock.boundingBox();
+  await grip.scrollIntoViewIfNeeded();
+  const gbox = await grip.boundingBox();
+  await page.mouse.move(gbox.x+gbox.width/2,gbox.y+gbox.height/2);
+  await page.mouse.down();
+  await page.mouse.move(gbox.x+gbox.width/2+70,gbox.y+gbox.height/2+45,{steps:5});
+  await page.mouse.up();
+  const afterDrag = await dock.boundingBox();
+  ok(beforeDrag && afterDrag && Math.abs(beforeDrag.x-afterDrag.x)>20 && Math.abs(beforeDrag.y-afterDrag.y)>10,
+     'панель перетаскивается за отдельную ручку',
+     beforeDrag&&afterDrag?Math.round(afterDrag.x-beforeDrag.x)+', '+Math.round(afterDrag.y-beforeDrag.y):'нет координат');
+
   ok(errs.length === 0, 'ошибок в консоли нет', errs.join(' | ') || 'чисто');
   await b.close();
   console.log(fails ? `\nПРОВАЛЕНО: ${fails}` : '\nКнопки и стартовый экран в порядке');
