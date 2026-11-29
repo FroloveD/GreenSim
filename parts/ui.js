@@ -2791,6 +2791,7 @@ document.addEventListener('visibilitychange', ()=>{
   const dock=$('controlDock'), grip=$('dockGrip'), rotate=$('dockRotate');
   if(!dock||!grip||!rotate)return;
   const KEY='greensim.controlDock.v1';
+  const isMobile=()=>window.matchMedia?isMobile():window.innerWidth<=720;
   let saved={};
   try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){}
   const clampPos=()=>{
@@ -2820,7 +2821,7 @@ document.addEventListener('visibilitychange', ()=>{
   setOrientation(saved.orientation||'horizontal');
   if(Number.isFinite(+saved.left)&&Number.isFinite(+saved.top)){
     dock.style.left=saved.left+'px';dock.style.top=saved.top+'px';dock.style.transform='none';
-  } else if(window.matchMedia('(max-width:720px)').matches){
+  } else if(isMobile()){
     dock.style.left='6px';dock.style.top='120px';dock.style.transform='none';
   }
   requestAnimationFrame(clampPos);
