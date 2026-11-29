@@ -90,6 +90,55 @@ const ok = (condition, label, detail) => {
   }
   ok(layouts.every(x=>x.titleVisible&&x.actionsVisible&&x.menuFits),
      'адаптация portrait, compact portrait и landscape',JSON.stringify(layouts));
+  // Проверяем уже игровую раскладку, а не только экран главного меню.
+  await page.evaluate(()=>{
+    document.getElementById('mainMenu')?.classList.remove('on');
+    document.body.classList.remove('menu-open');
+    if(window.VG?.start) window.VG.start({campaign:false,profile:'hobby'});
+  });
+  await page.waitForTimeout(180);
+  const gameLayout=await page.evaluate(()=>{
+    const top=document.getElementById('top');
+    const tabs=top.querySelector('.tabs');
+    const tabButtons=[...tabs.querySelectorAll('button')];
+    const tabRects=tabButtons.map(b=>b.getBoundingClientRect());
+    const dock=document.getElementById('controlDock');
+    const grip=document.getElementById('dockGrip');
+    const rotate=document.getElementById('dockRotate');
+    const speeds=top.querySelector('.speeds');
+    return {
+      topHeight:top.getBoundingClientRect().height,
+      navHorizontal:tabRects.every((r,i)=>i===0||r.left>=tabRects[i-1].right-1),
+      navVisible:tabRects.every(r=>r.top>=0&&r.bottom<=innerHeight),
+      speedsOneRow:[...speeds.children].filter(x=>getComputedStyle(x).display!=='none')
+        .every((r,i,a)=>i===0||Math.abs(r.getBoundingClientRect().top-a[i-1].getBoundingClientRect().top)<2),
+      dockOrientation:dock.dataset.orientation,
+      dockHeight:dock.clientHeight,
+      dockScrollHeight:dock.scrollHeight,
+      dockOverflow:getComputedStyle(dock).overflowY,
+      gripVisible:grip.getBoundingClientRect().top>=dock.getBoundingClientRect().top &&
+        grip.getBoundingClientRect().bottom<=dock.getBoundingClientRect().bottom,
+      gripPointer:getComputedStyle(grip).pointerEvents,
+      rotateVisible:rotate.getBoundingClientRect().width>0
+    };
+  });
+  ok(gameLayout.topHeight<120,'мобильная шапка компактна',gameLayout.topHeight+' px');
+  ok(gameLayout.navHorizontal&&gameLayout.navVisible,'навигация расположена горизонтально');
+  ok(gameLayout.speedsOneRow,'скорости собраны в одну строку');
+  ok(gameLayout.dockOrientation==='vertical','вертикальная панель выбрана при первом мобильном запуске');
+  ok(gameLayout.dockOverflow==='auto'||gameLayout.dockOverflow==='scroll',
+     'инструментальная панель имеет собственную прокрутку',gameLayout.dockOverflow);
+  ok(gameLayout.dockScrollHeight>gameLayout.dockHeight,
+     'длинная панель прокручивается внутри себя',gameLayout.dockScrollHeight+' / '+gameLayout.dockHeight);
+  ok(gameLayout.gripVisible&&gameLayout.gripPointer!=='none',
+     'ручка перемещения остаётся доступной',gameLayout.gripPointer);
+  ok(gameLayout.rotateVisible,'кнопка смены ориентации доступна');
+  const dockScroll=await page.evaluate(()=>{
+    const dock=document.getElementById('controlDock');
+    dock.scrollTop=60;
+    return dock.scrollTop>0;
+  });
+  ok(dockScroll,'внутренняя прокрутка инструментов работает');
   ok(errors.length===0,'нет ошибок JavaScript',errors.join(' | ')||'чисто');
 
   await browser.close();
