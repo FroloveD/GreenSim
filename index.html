@@ -1080,6 +1080,12 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   }
 
 
+  /* Последний мобильный override после всех общих media rules: скорость не переносится на вторую строку. */
+  @media(max-width:720px){
+    #top>.metrics{display:grid!important;flex:none!important;margin:0!important;min-width:0}
+    #top>.metrics>.speeds{display:flex!important;flex-wrap:nowrap!important;justify-content:flex-start!important;overflow-x:auto!important}
+  }
+
   /* PWA: закреплённая шапка и основные действия, отдельная прокрутка доп. содержимого. */
   #mainMenu.modal{padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));overflow:hidden!important;overscroll-behavior:none;}
   #mainMenu.modal>.menu-sheet.playful-menu{
