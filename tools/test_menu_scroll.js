@@ -151,28 +151,33 @@ const ok = (condition, label, detail) => {
   ok(gameLayout.viewToggleVisible,'режимы вида скрыты за отдельной пиктограммой');
   ok(gameLayout.frontRemoved,'фронтальный вид полностью удалён из интерфейса');
   ok(gameLayout.dockWithinPortrait,'панель инструментов размещена в портретной области экрана');
+  // На обычном телефоне панель может помещаться целиком. Для регрессии
+  // прокрутки искусственно ограничиваем высоту, не меняя её содержимое.
+  await page.evaluate(()=>document.getElementById('controlDock').style.setProperty('max-height','180px','important'));
   const dockScroll=await page.evaluate(()=>{
     const dock=document.getElementById('controlDock');
-    dock.scrollTop=60;
-    return dock.scrollTop>0;
+    const before=dock.scrollTop;
+    dock.scrollTop=Math.min(60,dock.scrollHeight-dock.clientHeight);
+    return {moved:dock.scrollTop>before,overflow:dock.scrollHeight>dock.clientHeight};
   });
-  ok(dockScroll,'внутренняя прокрутка инструментов работает');
+  ok(dockScroll.overflow&&dockScroll.moved,'внутренняя прокрутка инструментов работает',JSON.stringify(dockScroll));
   const dragWorks=await page.evaluate(()=>{
     const dock=document.getElementById('controlDock'),grip=document.getElementById('dockGrip');
-    const before=dock.getBoundingClientRect();
-    const x=before.left+before.width/2,y=before.top+before.height/2;
-    grip.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:71,pointerType:'mouse',button:0,clientX:x,clientY:y}));
-    document.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:71,pointerType:'mouse',clientX:x+24,clientY:y+32}));
-    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:71,pointerType:'mouse',button:0,clientX:x+24,clientY:y+32}));
+    dock.scrollTop=0;
+    const before=dock.getBoundingClientRect(),g=grip.getBoundingClientRect();
+    const x=g.left+g.width/2,y=g.top+g.height/2;
+    grip.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerId:71,pointerType:'mouse',isPrimary:true,button:0,clientX:x,clientY:y}));
+    document.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,cancelable:true,pointerId:71,pointerType:'mouse',isPrimary:true,clientX:x+24,clientY:y+32}));
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerId:71,pointerType:'mouse',isPrimary:true,button:0,clientX:x+24,clientY:y+32}));
     const after=dock.getBoundingClientRect();
-    return {moved:Math.abs(after.left-before.left)>8||Math.abs(after.top-before.top)>8,bottomAuto:getComputedStyle(dock).bottom==='auto'};
+    return {moved:Math.abs(after.left-before.left)>8||Math.abs(after.top-before.top)>8,bottomAuto:getComputedStyle(dock).bottom==='auto',gripVisible:g.width>0&&g.height>0};
   });
-  ok(dragWorks.moved&&dragWorks.bottomAuto,'панель действительно перемещается за ручку, без CSS-якоря снизу');
+  ok(dragWorks.moved&&dragWorks.bottomAuto&&dragWorks.gripVisible,'панель действительно перемещается за ручку, без CSS-якоря снизу',JSON.stringify(dragWorks));
 
   const viewToggleWorks=await page.evaluate(()=>{
     const dock=document.getElementById('controlDock'),toggle=document.getElementById('dockViewToggle');
-    toggle.click(); const opened=dock.classList.contains('view-open')&&toggle.getAttribute('aria-expanded')==='true';
-    toggle.click(); const closed=!dock.classList.contains('view-open')&&toggle.getAttribute('aria-expanded')==='false';
+    toggle.click(); const opened=dock.classList.contains('camera-views-expanded')&&toggle.getAttribute('aria-expanded')==='true';
+    toggle.click(); const closed=!dock.classList.contains('camera-views-expanded')&&toggle.getAttribute('aria-expanded')==='false';
     return opened&&closed;
   });
   ok(viewToggleWorks,'пиктограмма режимов вида открывает и закрывает список');
