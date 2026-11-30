@@ -771,19 +771,32 @@ function bodyCls(mode, cls, on){
 }
 const SHEET_TABS = {
   tablet: [
-    {k:'mail',  t:'Почта', p:['mail']},
-    {k:'tasks', t:'Дела',  p:['goals','missions']},
-    {k:'stock', t:'Склад', p:['stock','tanks','contracts']},
-    {k:'net',   t:'Сеть',  p:['net']},
-    {k:'log',   t:'Журнал',p:['log']}
+    {k:'climate',t:'Климат',p:['climate']},
+    {k:'why',t:'Почему так',p:['why']},
+    {k:'risks',t:'Риски',p:['risks']},
+    {k:'finance',t:'Финансы',p:['finance']},
+    {k:'mail',t:'Почта наставника',p:['mail']},
+    {k:'goals',t:'Цели сезона',p:['goals']},
+    {k:'missions',t:'Задания',p:['missions']},
+    {k:'stock',t:'Склад',p:['stock']},
+    {k:'tanks',t:'Баки и возможности',p:['tanks']},
+    {k:'net',t:'Сеть теплиц',p:['net']},
+    {k:'contracts',t:'Контракты',p:['contracts']},
+    {k:'log',t:'Журнал',p:['log']}
   ],
   phone: [
-    // Четыре контекстных раздела вместо шести разрозненных кнопок.
-    // Каждый раздел открывает панели только одной колонки — без наложения шторок.
-    {k:'overview',  t:'Обзор',     p:['climate','risks','why','finance']},
-    {k:'tasks',     t:'Задачи',    p:['goals','missions']},
-    {k:'resources', t:'Ресурсы',   p:['stock','tanks','contracts','net']},
-    {k:'history',   t:'История',   p:['mail','log']}
+    {k:'climate',t:'Климат',p:['climate']},
+    {k:'why',t:'Почему так',p:['why']},
+    {k:'risks',t:'Риски',p:['risks']},
+    {k:'finance',t:'Финансы',p:['finance']},
+    {k:'mail',t:'Почта наставника',p:['mail']},
+    {k:'goals',t:'Цели сезона',p:['goals']},
+    {k:'missions',t:'Задания',p:['missions']},
+    {k:'stock',t:'Склад',p:['stock']},
+    {k:'tanks',t:'Баки и возможности',p:['tanks']},
+    {k:'net',t:'Сеть теплиц',p:['net']},
+    {k:'contracts',t:'Контракты',p:['contracts']},
+    {k:'log',t:'Журнал',p:['log']}
   ]
 };
 let sheetTab = null;
@@ -796,10 +809,19 @@ function applySheet(){
   const tabs = SHEET_TABS[layoutKind()] || [];
   const t = tabs.find(x=>x.k===sheetTab);
   if (!t) return;
-  for (const k of t.p){
-    const el = document.querySelector(`#dashGrid .panel[data-p="${k}"]`);
-    if (el) el.classList.add('sel');
-  }
+  const el = document.querySelector(`#dashGrid .panel[data-p="${t.p[0]}"]`);
+  if (!el) return;
+  el.classList.add('sel');
+  // В режиме одной панели содержимое всегда раскрыто, даже если ранее
+  // пользователь сворачивал эту карточку в обычном дашборде.
+  el.classList.remove('is-collapsed');
+  el.querySelectorAll('[data-panel-fold]').forEach(btn=>{
+    const target=$(btn.dataset.foldTarget);
+    if(target)target.hidden=false;
+    btn.setAttribute('aria-expanded','true');
+    const icon=btn.querySelector('.fold-icon');
+    if(icon)icon.textContent='−';
+  });
 }
 function buildDock(){
   const kind = layoutKind();
@@ -812,18 +834,22 @@ function buildDock(){
   const vis = k => { const el = panelOf(k); return !!el && el.style.display !== 'none'; };
   const tabs = SHEET_TABS[kind].filter(t=>t.p.some(vis));
   if (sheetTab && !tabs.some(t=>t.k===sheetTab)){ sheetTab = null; bodyCls('remove','sheet-open'); }
-  dock.innerHTML = tabs.map(t=>`<button data-sheet="${t.k}" class="${sheetTab===t.k?'on':''}">${t.t}</button>`).join('');
-  dock.querySelectorAll('button').forEach(b=>b.onclick=()=>toggleSheet(b.dataset.sheet));
+  dock.innerHTML = `<label class="data-panel-picker"><span>Показать плашку</span><select id="dataPanelSelect" aria-label="Выбрать информационную плашку">
+    <option value="">Выберите плашку…</option>
+    ${tabs.map(t=>`<option value="${t.k}" ${sheetTab===t.k?'selected':''}>${t.t}</option>`).join('')}
+  </select></label>`;
+  const picker=$('dataPanelSelect');
+  if(picker)picker.onchange=()=>{if(picker.value)toggleSheet(picker.value);};
   applySheet();
   if(typeof syncMobileNav==='function')syncMobileNav();
 }
 function toggleSheet(k){
   bodyCls('remove','mobile-actions-open');
-  sheetTab = (sheetTab===k) ? null : k;
+  sheetTab = k || null;
   bodyCls('toggle','sheet-open', !!sheetTab);
   buildDock();
   if (sheetTab) renderAll();
-  if (sheetTab) toast('Панель «'+((SHEET_TABS[layoutKind()].find(t=>t.k===sheetTab)||{}).t||'')+'» открыта — нажмите ещё раз, чтобы скрыть');
+  if (sheetTab) toast('Открыта плашка «'+((SHEET_TABS[layoutKind()].find(t=>t.k===sheetTab)||{}).t||'')+'»');
   if(typeof syncMobileNav==='function')syncMobileNav();
 }
 function closeSheet(){
