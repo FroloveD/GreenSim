@@ -1415,12 +1415,31 @@ function shopTopLine(){
     `цена дня: <b style="color:var(--acc)">${money2(priceToday(world))}/кг</b> ` +
     (tr>0.01?'<span style="color:#a8e05a">▲ растёт</span>':(tr<-0.01?'<span style="color:var(--bad)">▼ падает</span>':''));
 }
+let shopCategory = null;
+const SHOP_CATEGORY_LABELS = {
+  'Доступно для дома и балкона':'Для дома',
+  'Малые фасовки для балкона':'Малые фасовки',
+  'Оборудование (профессиональное)':'Оборудование',
+  'Расходники':'Расходники',
+  'Склад':'Склад',
+  'Сервис и защита':'Сервис',
+  'Защита растений':'Защита растений'
+};
 function renderShop(){
   if (!world) return;
   const groups = SHOP();
-  let html = `<div class="hint" id="shopBalance" style="margin-bottom:12px;color:var(--txt)">${shopTopLine()}
+  const categoryKeys = [...groups.map(g=>g.group), '__contracts'];
+  if (!categoryKeys.includes(shopCategory)) shopCategory = categoryKeys[0] || '__contracts';
+  const categoryCount = key => key==='__contracts'
+    ? offerContracts(world).length
+    : ((groups.find(g=>g.group===key)||{}).items||[]).length;
+  let html = `<nav class="shop-nav" aria-label="Разделы магазина">` +
+    groups.map(g=>`<button type="button" class="shop-nav-btn ${shopCategory===g.group?'on':''}" data-shop-category="${g.group}">${SHOP_CATEGORY_LABELS[g.group]||g.group}<small>${categoryCount(g.group)}</small></button>`).join('') +
+    `<button type="button" class="shop-nav-btn ${shopCategory==='__contracts'?'on':''}" data-shop-category="__contracts">Контракты<small>${categoryCount('__contracts')}</small></button></nav>`;
+  html += `<div class="hint" id="shopBalance" style="margin:10px 0 12px;color:var(--txt)">${shopTopLine()}
     · профиль ${PROFILES[world.profile].name} (коэффициент цен ×${PROFILES[world.profile].upgF})</div>`;
   for (const g of groups){
+    if (g.group !== shopCategory) continue;
     html += `<div class="sect"><h3>${g.group}</h3><div class="grid">`;
     for (const it of g.items){
       // кампания — обучающий режим: вещи открываются по главам, с объяснением «зачем»
@@ -1456,7 +1475,8 @@ function renderShop(){
     }
     html += `</div></div>`;
   }
-  // контракты
+  // Контракты — самостоятельный подраздел, а не хвост длинного каталога.
+  if (shopCategory==='__contracts'){
   const offers = offerContracts(world);
   html += `<div class="sect"><h3>Контракты</h3><div class="grid">` +
     offers.map((o,i)=>`<div class="card">
@@ -1465,8 +1485,14 @@ function renderShop(){
       <div class="f"><span class="hint">до D${o.deadline}</span>
       <button class="btn" data-contract="${i}">Подписать</button></div></div>`).join('') +
     `</div></div>`;
+  }
   $('shopBody').innerHTML = html;
 
+  document.querySelectorAll('[data-shop-category]').forEach(b=>b.onclick=()=>{
+    if (shopCategory===b.dataset.shopCategory) return;
+    shopCategory=b.dataset.shopCategory;
+    renderShop();
+  });
   document.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{
     const r = buyItem(world, b.dataset.buy);
     if (r.ok) playSfx('buy');
