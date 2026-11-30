@@ -14,6 +14,7 @@ const FAST = args.includes('--fast');
 const SUITE = [
   { n:'сборка синхронна с parts/*',        f:'tools/test_sync.js',    browser:false },
   { n:'ядро: 12 комбинаций, бухгалтерия, прогноз', f:'tools/test_core.js', browser:false },
+  { n:'отопление: квартира и производственная теплица разделены', f:'tools/test_heating_types.js', browser:false },
   { n:'свет за сутки: DLI и фотопериод', f:'tools/test_dli.js', browser:false },
   { n:'экономика: себестоимость и маржа', f:'tools/test_margin.js', browser:false },
   { n:'питание: рецепты EC/pH по стадиям', f:'tools/test_stage.js', browser:false },
