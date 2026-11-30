@@ -13,6 +13,8 @@ const prep=w=>{
 };
 ok(['balcony','room','hobby'].every(id=>M.PROFILES[id].heating==='apartment'),
   'балкон и обе комнатные конфигурации используют квартирный радиатор');
+ok(M.PROFILES.balcony.heatPerM2===M.PROFILES.room.heatPerM2,
+  'балкон получает такую же удельную мощность квартирного радиатора, как комната');
 ok(['farm','agro'].every(id=>M.PROFILES[id].heating==='greenhouse'),
   'производственные профили используют автономное отопление теплицы');
 {
