@@ -1398,6 +1398,9 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   /* ===== Мобильная система управления: навигация + контекстная панель действий ===== */
   /* #dashGrid начинается ниже шапки, но его controlDock должен быть выше неё по hit-testing. */
   #dashGrid{z-index:71}
+  /* Пустая область шапки не должна перехватывать клики по сцене и панели управления. */
+  #top{pointer-events:none}
+  #top>*{pointer-events:auto}
   #mobileNav,#mobileActionSheet{display:none}
   @media(max-width:720px){
     :root{--mobile-nav-h:58px}
