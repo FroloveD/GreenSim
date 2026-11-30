@@ -966,6 +966,15 @@ function emitPhytomer(w, p, i){
     area: 0.004, maxA, age:0, relLight:0.8, Iabs:0, A:0, dead:false
   };
   p.leaves.push(leaf); p.organs.push(stem, leaf);
+  // У индетерминантного томата пазушные почки дают боковые побеги-пасынки.
+  if ((w.crop==='tomato'||w.crop==='cherry') && i>=2 && i%3===2){
+    if (!p.suckers) p.suckers=[];
+    if (p.suckers.filter(x=>!x.removed).length<5){
+      const gs=organNode(gstem,'sucker','пасынок#'+(p.suckers.length+1));
+      const sucker={type:'sucker',id:gs.id,node:gs,i,az:az+Math.PI*0.78,age:0,length:0.035,leaves:0,removed:false};
+      p.suckers.push(sucker); p.organs.push(sucker);
+    }
+  }
   p.nPhy = i+1;
 
   if (!C.leafy && i >= C.trussStart-1 && ((i-(C.trussStart-1)) % C.trussEvery === 0)){
@@ -986,7 +995,7 @@ function addFruit(w, p, tr, mass){
 function makePlant(w, x, z, id){
   const C = CROPS[w.crop];
   const p = {
-    id, x, z, age:0, tt:0, nPhy:0, organs:[], leaves:[], trusses:[], fruits:[],
+    id, x, z, age:0, tt:0, nPhy:0, organs:[], leaves:[], trusses:[], fruits:[], suckers:[],
     pool:0, head:0, bio:{leaf:0.25, stem:0.22, fruit:0},
     carbonStatus:7, assimToday:0, stress:0, nutri:1, dead:false
   };
@@ -1115,7 +1124,7 @@ function climateSub(w, dtH, C){
   const stuck = (!w.equip.fan.ok) || (!w.power);
   const vBand = w.has.climatePC ? 4 : 3;          // климат-контроллер держит точнее
   const climateAuto = !!(w.auto && w.auto.full && w.auto.full.on && autoAllowed(w,"full"));
-  let ventTarget = stuck ? 0.35 : (climateAuto ? clamp((w.temp - c.ventSet)/vBand, 0, 1) : (c.ventManualOn ? 1 : 0));
+  let ventTarget = stuck ? 0 : (climateAuto ? clamp((w.temp - c.ventSet)/vBand, 0, 1) : (c.ventManualOn ? 1 : 0));
   if (climateAuto && w.temp > c.ventSet + 8) ventTarget = Math.max(ventTarget, stuck ? 0.7 : 1);
   // полная автоматизация сушит воздух, когда влажность подходит к пределу культуры:
   // это и есть та работа, за которую раньше отвечал игрок
@@ -1123,7 +1132,7 @@ function climateSub(w, dtH, C){
     const rhMax = (C && C.rhMax) || 90;
     if (w.rh > rhMax - 4) ventTarget = Math.max(ventTarget, 0.6);
   }
-  const travel = dtH/0.30;                      // полный ход ≈ 18 мин
+  const travel = dtH/0.10;                      // привод форточек проходит полный ход примерно за 6 минут
   w.act.vent += clamp(ventTarget - w.act.vent, -travel, travel);
   // тепло: термоэкран/плёнка-экран работают как «одеяло», плёнка на рамы —
   // как второй слой; для балкона это единственный способ пережить зиму
@@ -1243,6 +1252,12 @@ function growthTick(w, dtDays, C){
   for (const p of w.plants){
     if (p.dead) continue;
     p.age += dtDays;
+    if (Array.isArray(p.suckers)) for(const sucker of p.suckers){
+      if(sucker.removed) continue;
+      sucker.age += dtDays;
+      sucker.length = Math.min(0.34,0.035+sucker.age*0.055);
+      sucker.leaves = Math.min(4,Math.floor(sucker.age*1.4));
+    }
     // тепловое время: у листовых культур — фотопериод + температура
     const teff = Math.max(0, w.temp - 8);
     p.tt += teff*dtDays;
@@ -1395,6 +1410,21 @@ function pruneLeaf(w, p, lf){
   lf.dead = true; lf.area = 0; w.pruned++;
   const cost = CFG.laborHour*0.01; w.money -= cost; w.cost.labor += cost;
   return true;
+}
+function pruneSuckers(w){
+  if (w.crop!=='tomato' && w.crop!=='cherry') return 0;
+  let removed=0;
+  for(const p of w.plants){
+    if(!Array.isArray(p.suckers)) continue;
+    for(const sucker of p.suckers){
+      if(!sucker.removed){sucker.removed=true;removed++;}
+    }
+  }
+  if(removed){
+    const cost=CFG.laborHour*0.025*w.upg.laborF;
+    w.money-=cost;w.cost.labor+=cost;w.suckersPruned=(w.suckersPruned||0)+removed;
+  }
+  return removed;
 }
 
 /* ---------------- Риски: оборудование, датчики, погода, вредители ---------------- */
@@ -2363,7 +2393,7 @@ function newDay(w){
   if (w.upg.worker){
     const r = harvestAll(w);
     if (r.n) w.log.unshift({t:'Д'+w.day, m:`Работник собрал ${r.n} шт (+${Math.round(r.kg)} кг)`, k:'hl'});
-    pruneLower(w, 1);
+    pruneLower(w, 1); pruneSuckers(w);
   }
   w.log.unshift({t:'Д'+w.day, m:`${fmtDate(w.doy)} · прибыль за сутки ${profit>=0?'+':''}${money(Math.round(profit))}`, k:profit>=0?'hl':''});
   if (w.log.length>60) w.log.length = 60;
@@ -2628,6 +2658,7 @@ function rebuildGraph(w){
       for (const f of tr.fruits) f.node = organNode(tr.node, 'fruit', 'fruit');
     }
     if (!p.organs) p.organs = [];
+    if (!Array.isArray(p.suckers)) p.suckers=[];
   }
   return w;
 }
