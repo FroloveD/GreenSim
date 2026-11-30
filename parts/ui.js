@@ -1701,7 +1701,7 @@ function renderSettings(){
         const why = autoWhy(world, k.id);
         const now = world.hour;
         let nowText = '';
-        if (k.id==='lamp')  nowText = a.on ? (inWindow(now, a.from, a.to) ? 'сейчас в окне · лампа по расписанию' : 'вне окна · лампа выключена') : '';
+        if (k.id==='lamp')  nowText = a.on ? ((a.windows||[{from:a.from,to:a.to}]).some(x=>inWindow(now,x.from,x.to)) ? 'сейчас в окне · лампа по расписанию' : 'вне окна · лампа выключена') : '';
         if (k.id==='water') nowText = a.on ? (inWindow(now, a.from, a.to) ? `сейчас в окне · цель ${a.target}%` : 'вне окна · полива нет') : '';
         if (k.id==='co2')   nowText = a.on ? (inWindow(now, a.from, a.to) ? 'клапан открыт для цели' : 'вне окна · клапан закрыт') : '';
         if (k.id==='full')  nowText = a.on ? 'автопилот: свет, влага, CO₂, отопление и проветривание по климатическим уставкам' : '';
