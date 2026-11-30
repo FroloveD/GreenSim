@@ -968,7 +968,13 @@ function renderClimateControls(){
       input.dataset.bound='1';
     }
   });
-  [['ghHeatToggle','heatManualOn','Отопление'],['ghVentToggle','ventManualOn','Проветривание']].forEach(([id,key,label])=>{
+  const apartmentHeating = PROFILES[world.profile].heating === 'apartment';
+  const heatName = apartmentHeating ? 'Радиатор квартиры' : 'Отопление теплицы';
+  const heatLabel = document.querySelector('label[for="ghHeat"]');
+  if (heatLabel && heatLabel.firstChild) heatLabel.firstChild.textContent = apartmentHeating
+    ? 'Уставка квартирного радиатора · температура '
+    : 'Целевая температура отопления теплицы · уставка автоматики ';
+  [['ghHeatToggle','heatManualOn',heatName],['ghVentToggle','ventManualOn','Проветривание']].forEach(([id,key,label])=>{
     const btn=$(id); if(!btn) return;
     const on=!!world.ctrl[key];
     btn.textContent=label+': '+(on?'вкл':'выкл');
@@ -979,8 +985,9 @@ function renderClimateControls(){
         const next=!world.ctrl[key];
         if(next && key==='ventManualOn' && !world.power){toast('Проветривание недоступно: нет электропитания');return;}
         if(next && key==='ventManualOn' && !world.equip.fan.ok){toast('Проветривание недоступно: привод форточек неисправен');return;}
-        if(next && key==='heatManualOn' && !world.equip.heater.ok){toast('Отопление недоступно: котёл неисправен');return;}
-        if(next && key==='heatManualOn' && !world.power && !world.has.ups){toast('Отопление недоступно: нет электропитания');return;}
+        const apartmentNow = PROFILES[world.profile].heating === 'apartment';
+        if(next && key==='heatManualOn' && !apartmentNow && !world.equip.heater.ok){toast('Отопление недоступно: котёл теплицы неисправен');return;}
+        if(next && key==='heatManualOn' && !apartmentNow && !world.power && !world.has.ups){toast('Отопление теплицы недоступно: нет электропитания');return;}
         world.ctrl[key]=next;
         renderClimateControls(); renderAll(); saveNow(true);
       };
@@ -995,8 +1002,14 @@ function renderClimateControls(){
       (v>0.04?'Закрываются · '+Math.round(v*100)+'%':'Форточки закрыты');
   }
   if(heatStatus){
-    heatStatus.textContent=!world.equip.heater.ok?'Котёл неисправен':
-      (!world.power&&!world.has.ups?'Нет питания':world.ctrl.heatManualOn?'Отопление включено':'Отопление выключено');
+    if (apartmentHeating){
+      heatStatus.textContent = world.ctrl.heatManualOn
+        ? (world.has.heatBoost ? (world.power ? 'Радиатор и электрообогреватель включены' : 'Радиатор работает · электрообогреватель без питания') : 'Радиатор квартиры включён')
+        : 'Радиатор квартиры выключен';
+    } else {
+      heatStatus.textContent=!world.equip.heater.ok?'Котёл теплицы неисправен':
+        (!world.power&&!world.has.ups?'Нет питания':world.ctrl.heatManualOn?'Отопление теплицы включено':'Отопление теплицы выключено');
+    }
   }
   const co2=$('ghCo2'), co2Hint=$('ghCo2Hint'), co2Control=$('ghCo2Control');
   const co2Label=document.querySelector('label[for="ghCo2"]');
@@ -1506,6 +1519,11 @@ const OWNED = {
   reliability:w=>w.upg.reliability, service:w=>w.has.service, insurance:w=>w.has.insurance,
   biocontrol:w=>w.has.biocontrol, weather:w=>w.has.weatherSrv, autoBuy:w=>w.upg.autoBuy
 };
+function shopItemVisibleForProfile(w,it){
+  if (it.id==='heaterMini') return PROFILES[w.profile].heating==='apartment';
+  if (it.id==='ups') return PROFILES[w.profile].heating==='greenhouse';
+  return true;
+}
 function shopTopLine(){
   const tr = marketTrend(world, world.crop);
   return `Баланс: <b style="color:var(--acc2)">${money(world.money)}</b> · ` +
@@ -1531,7 +1549,7 @@ function renderShop(){
   if (!categoryKeys.includes(shopCategory)) shopCategory = categoryKeys[0] || '__contracts';
   const categoryCount = key => key==='__contracts'
     ? offerContracts(world).length
-    : ((groups.find(g=>g.group===key)||{}).items||[]).length;
+    : ((groups.find(g=>g.group===key)||{}).items||[]).filter(it=>shopItemVisibleForProfile(world,it)).length;
   let html = `<nav class="shop-nav" aria-label="Разделы магазина">` +
     groups.map(g=>`<button type="button" class="shop-nav-btn ${shopCategory===g.group?'on':''}" data-shop-category="${g.group}">${SHOP_CATEGORY_LABELS[g.group]||g.group}<small>${categoryCount(g.group)}</small></button>`).join('') +
     `<button type="button" class="shop-nav-btn ${shopCategory==='__contracts'?'on':''}" data-shop-category="__contracts">Контракты<small>${categoryCount('__contracts')}</small></button></nav>`;
@@ -1541,6 +1559,7 @@ function renderShop(){
     if (g.group !== shopCategory) continue;
     html += `<div class="sect"><h3>${g.group}</h3><div class="grid">`;
     for (const it of g.items){
+      if (!shopItemVisibleForProfile(world,it)) continue;
       // кампания — обучающий режим: вещи открываются по главам, с объяснением «зачем»
       if (world.camp && gearLocked(world, it)){
         html += `<div class="card locked">
@@ -1554,7 +1573,7 @@ function renderShop(){
       const reqOk = !it.req || it.req(world);
       let price = shopItemCost(world, it);
       if (it.id==='repair'){
-        let t = 0; for (const k in world.equip) if (!world.equip[k].ok) t += Math.round(EQUIP_DEFS[k].repair*shopPriceFactor(world));
+        let t = 0; for (const k in world.equip) if (equipInstalled(world,k) && !world.equip[k].ok) t += Math.round(EQUIP_DEFS[k].repair*shopPriceFactor(world));
         price = t;
       }
       const noRoom = it.bulk && whFreeL(world) < it.bulk;
