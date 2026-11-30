@@ -55,6 +55,8 @@ const ok=(c,m,d)=>{if(!c)fails++;console.log((c?'✅ ':'❌ ')+m+(d!==undefined?
   ok(panels.open&&panels.actionClosed&&panels.navVisible,'панели данных открываются отдельно от действий');
   const picker=page.locator('#dataPanelSelect');
   const optionCount=await picker.locator('option').count();
+  const visibleBefore=await page.locator('#dashGrid .panel[data-p]:visible').count();
+  ok(visibleBefore===1,'в режиме «Данные» видна только одна информационная плашка',visibleBefore+' видимых плашек');
   ok(optionCount>=8,'в выпадающем меню доступны отдельные информационные плашки',optionCount+' пунктов с учётом подсказки');
   ok(panels.selected.length===1&&panels.selected[0]==='climate','при открытии отображается только одна плашка',panels.selected.join(', '));
   await picker.selectOption('stock');
@@ -62,6 +64,8 @@ const ok=(c,m,d)=>{if(!c)fails++;console.log((c?'✅ ':'❌ ')+m+(d!==undefined?
     selected:[...document.querySelectorAll('#dashGrid .panel.sel')].map(x=>x.dataset.p),
     collapsed:document.querySelector('#dashGrid .panel.sel')?.classList.contains('is-collapsed'),
     foldButtons:[...document.querySelectorAll('#dashGrid .panel.sel [data-panel-fold]')].every(b=>b.getAttribute('aria-expanded')==='true')}));
+  const visibleAfter=await page.locator('#dashGrid .panel[data-p]:visible').count();
+  ok(visibleAfter===1,'после переключения остальные информационные плашки полностью скрыты',visibleAfter+' видимых плашек');
   ok(resources.active==='stock'&&resources.selected.length===1&&resources.selected[0]==='stock',
     'выпадающий список переключает ровно одну выбранную плашку',resources.selected.join(', '));
   ok(!resources.collapsed&&resources.foldButtons,'выбранная плашка полностью раскрыта');
