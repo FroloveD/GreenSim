@@ -116,6 +116,19 @@ const ok = (c, m, extra)=>{
   ok(ventilation.controlsInActions&&ventilation.removedFromClimate&&ventilation.buttons,
      'управление температурой и проветриванием перенесено в «Действия»');
 
+  // ---------- 2e. ручная уставка температуры ----------
+  const heating=await page.evaluate(()=>{
+    const w=makeWorld({profile:'farm',crop:'tomato'});
+    w.power=true;w.equip.heater.ok=true;w.ctrl.heatManualOn=true;w.ctrl.heatSet=18;
+    w.temp=24;w.act={vent:0,heat:0};w.out={temp:10,rh:55,ppfd:0};w.light={meanLeaf:0,lampOn:false,stripOn:false};
+    climateTick(w,0.1,CROPS[w.crop]);const above=w.heatUse;
+    w.temp=10;climateTick(w,0.1,CROPS[w.crop]);const below=w.heatUse;
+    w.ctrl.heatSet=12;w.temp=14;climateTick(w,0.1,CROPS[w.crop]);const lowerTarget=w.heatUse;
+    return {above,below,lowerTarget};
+  });
+  ok(heating.above===0&&heating.below>0&&heating.lowerTarget===0,
+     'ручное отопление соблюдает заданную температуру',JSON.stringify(heating));
+
   // ---------- 2e. пасынки томата ----------
   const suckers=await page.evaluate(()=>{
     const w=makeWorld({profile:'farm',crop:'tomato'});
