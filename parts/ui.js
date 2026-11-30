@@ -682,9 +682,21 @@ function startGame(){
 }
 
 /* ---------------- роутер ---------------- */
+function syncMobileNav(){
+  const activeAction=document.body.classList.contains('mobile-actions-open');
+  const activePanels=document.body.classList.contains('sheet-open');
+  document.querySelectorAll('#mobileNav [data-mobile-nav]').forEach(b=>{
+    const k=b.dataset.mobileNav;
+    b.classList.toggle('on',k===page||(k==='actions'&&activeAction)||(k==='panels'&&activePanels));
+  });
+}
 function setPage(p){
   page = p;
   bodyCls('toggle','on-gh', p==='greenhouse');
+  bodyCls('remove','mobile-actions-open');
+  bodyCls('remove','mobile-camera-open');
+  const cameraToggle=$('mobileCameraToggle');
+  if(cameraToggle)cameraToggle.setAttribute('aria-expanded','false');
   if (p==='settings') tutorFlags.settings=true;
   if (p==='shop') tutorFlags.shop=true;
   if (p==='greenhouse') tutorFlags.greenhouse=true;
@@ -696,9 +708,43 @@ function setPage(p){
   if (p==='shop') renderShop();
   if (p==='settings') renderSettings();
   tutorTick();
-  if (p==='shop') renderShop(); // после перехода на шаг покупки подсветить нужную карточку
+  if (p==='shop') renderShop();
+  syncMobileNav();
 }
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setPage(b.dataset.tab));
+
+function setMobileNav(action){
+  if(action==='greenhouse'||action==='shop'||action==='settings'){
+    setPage(action);
+    return;
+  }
+  if(action==='actions'){
+    if(page!=='greenhouse')setPage('greenhouse');
+    closeSheet();
+    bodyCls('toggle','mobile-actions-open',!document.body.classList.contains('mobile-actions-open'));
+    bodyCls('remove','mobile-camera-open');
+    const toggle=$('mobileCameraToggle');
+    if(toggle)toggle.setAttribute('aria-expanded','false');
+    syncMobileNav();
+    return;
+  }
+  if(action==='panels'){
+    if(page!=='greenhouse')setPage('greenhouse');
+    bodyCls('remove','mobile-actions-open');
+    bodyCls('remove','mobile-camera-open');
+    if(sheetTab)closeSheet();else toggleSheet('overview');
+    syncMobileNav();
+  }
+}
+document.querySelectorAll('#mobileNav [data-mobile-nav]').forEach(b=>{
+  b.addEventListener('click',()=>setMobileNav(b.dataset.mobileNav));
+});
+const mobileCameraToggle=$('mobileCameraToggle');
+if(mobileCameraToggle)mobileCameraToggle.addEventListener('click',()=>{
+  const open=!document.body.classList.contains('mobile-camera-open');
+  bodyCls('toggle','mobile-camera-open',open);
+  mobileCameraToggle.setAttribute('aria-expanded',String(open));
+});
 
 /* высота верхней панели измеряется, а не угадывается: если она переносится
    на две строки (узкий экран, много кнопок), под неё подстроятся и колонки, и шторка */
@@ -771,6 +817,7 @@ function buildDock(){
   applySheet();
 }
 function toggleSheet(k){
+  bodyCls('remove','mobile-actions-open');
   sheetTab = (sheetTab===k) ? null : k;
   bodyCls('toggle','sheet-open', !!sheetTab);
   buildDock();
@@ -779,6 +826,8 @@ function toggleSheet(k){
 }
 function closeSheet(){
   sheetTab = null;
+  bodyCls('remove','mobile-actions-open');
+  bodyCls('remove','mobile-camera-open');
   bodyCls('remove','sheet-open');
   document.querySelectorAll('#dashGrid .panel').forEach(p=>p.classList.remove('sel'));
   const dock = $('dock'); if (dock) dock.innerHTML='';
@@ -2823,6 +2872,24 @@ document.addEventListener('visibilitychange', ()=>{
   const KEY='greensim.controlDock.v2';
   const LEGACY_KEY='greensim.controlDock.v1';
   const isMobile=()=>window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
+  const mobileTools=$('mobileActionTools');
+  const quickBar=dock.querySelector('.quickBar');
+  const camBar=dock.querySelector('.camBar');
+  const quickHome=quickBar?quickBar.parentNode:null;
+  const quickNext=quickBar?quickBar.nextSibling:null;
+  const camHome=camBar?camBar.parentNode:null;
+  const camNext=camBar?camBar.nextSibling:null;
+  const syncMobileControls=()=>{
+    if(isMobile()&&mobileTools){
+      if(quickBar&&quickBar.parentNode!==mobileTools)mobileTools.appendChild(quickBar);
+      if(camBar&&camBar.parentNode!==mobileTools)mobileTools.appendChild(camBar);
+    }else{
+      if(quickBar&&quickHome&&quickBar.parentNode!==quickHome)quickHome.insertBefore(quickBar,quickNext&&quickNext.parentNode===quickHome?quickNext:null);
+      if(camBar&&camHome&&camBar.parentNode!==camHome)camHome.insertBefore(camBar,camNext&&camNext.parentNode===camHome?camNext:null);
+    }
+  };
+  syncMobileControls();
+  window.addEventListener('resize',syncMobileControls);
   let saved={};
   // Позиция считается пользовательской только после явного drag. Это
   // отличает её от стартовых координат, которые адаптивная раскладка вправе менять.
