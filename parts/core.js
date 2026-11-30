@@ -114,33 +114,39 @@ const DIFFICULTY = {
 
 const PROFILES = {
   hobby: {
-    id:'hobby', name:'Хобби', start:1000, area:20, startDoy:91, priceF:1.8,
+    id:'hobby', name:'Хобби', heating:'apartment', start:1000, area:20, startDoy:91, priceF:1.8,
     fixedDay:14, heatPerM2:0.12, uaPerM2:3.4, volPerM2:2.6, capPerM2:54.0e3, lampPerM2:45,
     co2PerM2:6, labor:1.0, upgF:0.30, loanMax:0, note:'20 м², небольшая комнатная установка, прямые продажи по премиальной цене'
   },
   farm: {
-    id:'farm', name:'Ферма', start:10000, area:400, startDoy:91, priceF:1.0,
+    id:'farm', name:'Ферма', heating:'greenhouse', start:10000, area:400, startDoy:91, priceF:1.0,
     fixedDay:45, heatPerM2:0.09, uaPerM2:2.9, volPerM2:2.9, capPerM2:63.0e3, lampPerM2:60,
     co2PerM2:10, labor:1.0, upgF:1.0, loanMax:20000, note:'400 м², оптовый рынок, полный климат-контроль'
   },
   balcony: {
-    id:'balcony', name:'Балкон', start:100, area:4, startDoy:91, priceF:6.5,
+    id:'balcony', name:'Балкон', heating:'apartment', start:100, area:4, startDoy:91, priceF:6.5,
     fixedDay:0.3, heatPerM2:0.02, uaPerM2:9.0, volPerM2:2.4, capPerM2:12.0e3, lampPerM2:120,
     co2PerM2:0, labor:1.0, upgF:0.35, loanMax:300, riskF:0.35, tauF:0.72,
     note:'4 м² на балконе: два горшка, лампа и упорство'
   },
   room: {
-    id:'room', name:'Комната', start:450, area:20, startDoy:91, priceF:4.0,
+    id:'room', name:'Комната', heating:'apartment', start:450, area:20, startDoy:91, priceF:4.0,
     fixedDay:2.5, heatPerM2:0.05, uaPerM2:5.0, volPerM2:2.6, capPerM2:30.0e3, lampPerM2:90,
     co2PerM2:2, labor:1.0, upgF:0.6, loanMax:500, riskF:0.55, tauF:0.55,
     note:'20 м²: стеллажи, LED и вытяжка'
   },
   agro: {
-    id:'agro', name:'Агрокомплекс', start:100000, area:1500, startDoy:91, priceF:0.72,
+    id:'agro', name:'Агрокомплекс', heating:'greenhouse', start:100000, area:1500, startDoy:91, priceF:0.72,
     fixedDay:150, heatPerM2:0.07, uaPerM2:2.2, volPerM2:3.1, capPerM2:72.0e3, lampPerM2:70,
     co2PerM2:9, labor:0.9, upgF:3.2, loanMax:120000, note:'1 500 м², контракты, тонкая маржа в объёме'
   }
 };
+
+/* Бытовые помещения подключены к квартирному радиатору; автономное котельное
+   оборудование относится только к производственным теплицам. */
+function isApartmentHeating(w){
+  return !!(w && PROFILES[w.profile] && PROFILES[w.profile].heating === 'apartment');
+}
 
 /* ---------------- Склад ---------------- */
 const WH = {
@@ -327,7 +333,7 @@ const GEAR = {
   sticky:     {ch:0, why:'Небольшой набор ловушек помогает заметить вредителей на ранней стадии, не покупая большой комплект.'},
   ledStrip:   {ch:0, why:'В пасмурный день растение не набирает сахар. Лента добавляет 60 µmol прямо на грядку; включается вручную в «Параметрах», будильник напомнит.'},
   windowFilm: {ch:0, why:'Зимой балкон теряет тепло через рамы быстрее, чем растение успевает расти. Плёнка в два слоя срезает потери почти на треть и стоит копейки.'},
-  heaterMini: {ch:0, why:'Штатного «тепла» на балконе 0,08 кВт — это ничто при −10 °C. Обогреватель 0,6 кВт держит ночь, но электричество идёт в расходы.'},
+  heaterMini: {ch:0, why:'Балкон и комната уже отапливаются квартирным радиатором. Электрообогреватель 0,6 кВт — дополнительный источник тепла, который потребляет электричество.'},
   strip2:     {ch:0, why:'Короткий день зимой не закрывается одной лентой. Вторая добавляет +50% света к полосе — при том же таймере.'},
   water:      {ch:1, why:'Полив и подпитка. Без воды устьица закрываются, и весь свет становится бесполезен.'},
   fert2:      {ch:0, why:'Двухкилограммовая фасовка рассчитана на горшки и небольшую балконную грядку.'},
@@ -1151,15 +1157,24 @@ function climateSub(w, dtH, C){
   const shadeF = (w.has.shade && c.shadeOn) ? 0.55 : 1;
   const solarGain = out.ppfd*0.48*w.area*CFG.glassTau*(PROFILES[w.profile].tauF||1)*(1-CFG.frameShade)*0.85*shadeF;
   const lampHeat = ((w.light.lampOn ? E.lampKW : 0) + (w.light.stripOn ? (w.has.strip2?0.15:0.1) : 0))*1000*0.9;
-  const heaterOK = w.equip.heater.ok && (w.power || w.has.ups);
-  let heatIn = 0;
-  // на балконе штатного котла почти нет (0.08 кВт на 4 м²) — зимой нужен
-  // обогреватель: +0.6 кВт, но и счётчик крутится
-  const heatCapKW = E.heatKW + (w.has.heatBoost ? 0.6 : 0);
-  if (heaterOK && (climateAuto ? w.temp < c.heatSet : !!c.heatManualOn)){
-    heatIn = heatCapKW*1000*(climateAuto ? clamp((c.heatSet - w.temp)/(w.has.climatePC?0.6:1.0), 0, 1) : 1);
+  const apartmentHeating = isApartmentHeating(w);
+  // Квартирный радиатор не зависит от игрового электропитания и не является
+  // отдельным обслуживаемым прибором. Котёл требуется только производственной теплице.
+  const heaterOK = apartmentHeating || (!!w.equip.heater && w.equip.heater.ok && (w.power || w.has.ups));
+  let heatIn = 0, electricHeaterIn = 0;
+  const heatingDemand = climateAuto ? w.temp < c.heatSet : !!c.heatManualOn;
+  const modulation = climateAuto ? clamp((c.heatSet - w.temp)/(w.has.climatePC?0.6:1.0), 0, 1) : 1;
+  const radiatorKW = apartmentHeating ? E.heatKW : 0;
+  const greenhouseKW = apartmentHeating ? 0 : E.heatKW;
+  const miniHeaterKW = apartmentHeating && w.has.heatBoost && w.power ? 0.6 : 0;
+  if (heaterOK && heatingDemand){
+    heatIn = (radiatorKW + miniHeaterKW + greenhouseKW)*1000*modulation;
+    electricHeaterIn = miniHeaterKW*1000*modulation;
   }
-  w.heatUse = heatIn/1000;
+  // В квартире оплачивается только дополнительный электрообогреватель:
+  // тепло от центральной батареи входит в бытовое отопление. Для теплицы
+  // пока сохраняется прежний упрощённый учёт источника тепла.
+  w.heatUse = apartmentHeating ? electricHeaterIn/1000 : heatIn/1000;
 
   // --- температура: релаксация к равновесию (устойчива при любом шаге) ---
   const Q = solarGain + heatIn + lampHeat - latent;
@@ -1430,7 +1445,7 @@ function pruneSuckers(w){
 /* ---------------- Риски: оборудование, датчики, погода, вредители ---------------- */
 const EQUIP_DEFS = {
   // price — сколько стоит новый такой прибор: от него считаем гарантийный возврат
-  heater: {name:'Котёл', repair:420, failP:0.0060, price:2600},
+  heater: {name:'Котёл теплицы', repair:420, failP:0.0060, price:2600},
   fan:    {name:'Привод форточек', repair:260, failP:0.0055, price:900},
   lamp:   {name:'Светильники', repair:380, failP:0.0040, price:2200},
   co2:    {name:'Клапан CO₂', repair:210, failP:0.0040, price:1200},
@@ -1499,6 +1514,7 @@ function alarmState(w){
   return w.ctrl.lampEnabled ? 'Вне окна: лампу пора выключить' : 'Вне окна досветки: всё выключено ✓';
 }
 function equipInstalled(w, k){
+  if (k === 'heater') return !!(PROFILES[w.profile] && PROFILES[w.profile].heating === 'greenhouse');
   if (k === 'co2') return !!w.has.co2;
   if (k === 'dosing') return !!w.has.dosing;
   return true;
@@ -2433,8 +2449,9 @@ const SHOP_ITEMS = () => ([
     {id:'windowFilm', noScale:true, name:'Теплосберегающая плёнка на рамы', base:18,
      desc:'−28% теплопотерь: зимой на балконе это разница между «стоит» и «растёт»',
      buy:w=>{ w.has.windowFilm = true; }},
-    {id:'heaterMini', noScale:true, name:'Компактный обогреватель 0,6 кВт', base:45,
-     desc:'+0,6 кВт тепла: держит ночную температуру у порога культуры (ест электричество)',
+    {id:'heaterMini', noScale:true, name:'Дополнительный электрообогреватель 0,6 кВт', base:45,
+     req:w=>PROFILES[w.profile].heating==='apartment',
+     desc:'+0,6 кВт к квартирному радиатору; работает при наличии электричества и увеличивает счёт за энергию',
      buy:w=>{ w.has.heatBoost = true; }},
     {id:'strip2', noScale:true, name:'Вторая компактная LED-лента (+50%)', base:45,
      desc:'+30 µmol к ленте: короткий зимний день перестаёт быть приговором',
@@ -2442,8 +2459,9 @@ const SHOP_ITEMS = () => ([
     {id:'humid', noScale:true, name:'Увлажнитель-туман 5 л/ч', base:260,
      desc:'поднимает влажность в жару (расход воды)',
      buy:w=>{ w.has.humid = true; }},
-    {id:'ups', noScale:true, name:'ИБП для котла 1 кВт·ч', base:380,
-     desc:'отопление не встаёт при отключении электричества',
+    {id:'ups', noScale:true, name:'ИБП для котельной 1 кВт·ч', base:380,
+     req:w=>PROFILES[w.profile].heating==='greenhouse',
+     desc:'поддерживает питание автоматики и насосов котла при отключении электричества',
      buy:w=>{ w.has.ups = true; }},
     {id:'film', name:'Плёнка-экран (дешевле термоэкрана)', base:520,
      desc:'−32% теплопотерь ночью (термоэкран даёт −55%)',
@@ -2561,7 +2579,7 @@ function buyItem(w, id){
       // чиним по одному, начиная с самого важного: денег на всё может не хватить,
       // и тогда игрок чинит то, что сильнее всего влияет на урожай, а не ждёт месяцами
       const order = ['heater','fan','lamp','dosing','co2','sensor'];
-      const broken = order.filter(k=>w.equip[k] && !w.equip[k].ok);
+      const broken = order.filter(k=>w.equip[k] && equipInstalled(w,k) && !w.equip[k].ok);
       if (!broken.length) return {ok:false, msg:'Всё работает'};
       const priceOf = k => Math.round((w.has.insurance ? EQUIP_DEFS[k].repair*0.4 : EQUIP_DEFS[k].repair)*shopPriceFactor(w));
       let total = 0, fixed = [];
