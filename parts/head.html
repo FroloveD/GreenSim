@@ -1451,21 +1451,28 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
       display:none!important;position:fixed!important;
       left:6px!important;right:6px!important;
       bottom:calc(var(--mobile-nav-h) + 14px + env(safe-area-inset-bottom))!important;
-      z-index:120!important;gap:4px!important;padding:5px!important;
-      max-width:none!important;overflow-x:auto!important;
+      z-index:120!important;padding:6px!important;
+      max-width:none!important;overflow:visible!important;
       background:#21180f!important;border:2px solid var(--ink)!important;
       box-shadow:3px 3px 0 rgba(10,8,6,.75)!important;
     }
-    body.on-gh.narrow.sheet-open #dock{display:flex!important}
-    #dock button{flex:1 1 0!important;min-width:0!important;min-height:38px!important;
-      padding:5px 3px!important;font-size:9px!important;letter-spacing:0!important}
+    body.on-gh.narrow.sheet-open #dock{display:block!important}
+    #dock .data-panel-picker{display:flex!important;flex-direction:column;gap:4px;width:100%;margin:0}
+    #dock .data-panel-picker>span{font-size:9px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+    #dock select{display:block!important;width:100%;min-width:0;min-height:38px;padding:7px 30px 7px 9px;
+      border:2px solid var(--ink);border-radius:4px;background:#2b2116;color:var(--txt);
+      font:inherit;font-size:12px;font-weight:800}
     #dashGrid .col.left,#dashGrid .col.right{
       left:6px!important;right:6px!important;
-      bottom:calc(var(--mobile-nav-h) + 66px + env(safe-area-inset-bottom))!important;
-      top:auto!important;max-height:min(54dvh,440px)!important;
+      top:calc(var(--topH) + 8px + env(safe-area-inset-top))!important;
+      bottom:calc(var(--mobile-nav-h) + 82px + env(safe-area-inset-bottom))!important;
+      height:auto!important;max-height:none!important;
       overflow-y:auto!important;overscroll-behavior:contain;
     }
-    #dashGrid .col .panel.sel{max-height:100%;overflow-y:auto}
+    #dashGrid .col .panel.sel{display:block!important;flex:0 0 auto!important;
+      min-height:0!important;max-height:none!important;height:auto!important;overflow:visible!important}
+    #dashGrid .col .panel.sel .panel-body{display:block!important;max-height:none!important;overflow:visible!important}
+    #dashGrid .col.left #alerts,#dashGrid .col.left #diagnosis{max-height:none!important;overflow:visible!important}
     #mobileActionSheet{
       position:fixed;display:none;left:6px;right:6px;
       bottom:calc(var(--mobile-nav-h) + 14px + env(safe-area-inset-bottom));
