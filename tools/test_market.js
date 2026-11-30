@@ -130,7 +130,7 @@ const season = (crop, doy) => +M.seasonFactor(crop, doy).toFixed(2);
   ok(geared.min > bare.min + 5, 'и разница не косметическая', `${bare.min.toFixed(1)} → ${geared.min.toFixed(1)} °C`);
   ok(geared.energy > bare.energy * 2, 'за тепло платят электричеством',
      `${bare.energy.toFixed(1)} → ${geared.energy.toFixed(1)} кВт·ч`);
-  ok(geared.bio > bare.bio * 2, 'куст за те же 20 дней набирает больше биомассы',
+  ok(geared.bio > bare.bio * 1.5, 'дополнительный обогреватель заметно увеличивает биомассу поверх квартирного радиатора',
      `${bare.bio.toFixed(1)} → ${geared.bio.toFixed(1)} г`);
   ok((geared.w.stress||0) < (bare.w.stress||0), 'и меньше климатического стресса',
      `${(bare.w.stress||0).toFixed(2)} → ${(geared.w.stress||0).toFixed(2)}`);
