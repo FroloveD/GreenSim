@@ -1491,9 +1491,11 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     .mobile-action-head strong{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--acc)}
     #mobileCameraToggle{min-height:34px;padding:5px 9px;font-size:10px}
     #mobileActionTools .quickBar{
-      display:flex!important;flex-wrap:nowrap;justify-content:space-around;
-      gap:7px;padding:2px 0;overflow-x:auto;touch-action:pan-x;
+      display:flex!important;flex-wrap:wrap;justify-content:flex-start;
+      gap:7px;padding:2px 0;overflow:visible;touch-action:pan-y;
     }
+    #mobileActionTools #actionClimateControls{flex:1 0 100%;width:100%}
+    #mobileActionTools .action-climate-control{flex:1 1 100%;min-width:0}
     #mobileActionTools .quickBar .quick-icon{
       flex:0 0 46px;width:46px;height:46px;min-height:46px;
       display:flex;align-items:center;justify-content:center;
@@ -1509,6 +1511,16 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     body.menu-open #mobileNav,body.menu-open #mobileActionSheet{display:none!important}
     #toast{z-index:140}
   }
+
+  #actionClimateControls{display:flex;flex:1 1 100%;gap:7px;align-items:stretch;flex-wrap:wrap;min-width:0}
+  .action-climate-control{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:center;flex:1 1 210px;min-width:175px;padding:6px 8px;background:rgba(12,18,12,.62);border:1px solid var(--line);border-radius:7px}
+  .action-climate-control label{font-size:10px;color:var(--dim);display:flex;justify-content:space-between;gap:6px;grid-column:1/-1}
+  .action-climate-control label b{color:var(--text);white-space:nowrap}
+  .action-climate-control .btn{font-size:10px;min-height:28px;padding:3px 7px}
+  .action-climate-control input{width:100%;min-width:65px;accent-color:var(--acc)}
+  .action-climate-control small{font-size:9px;color:var(--dim);text-align:right}
+  #btnPruneSuckers:disabled{opacity:.35;filter:grayscale(1)}
+
 </style>
 </head>
 <body>
