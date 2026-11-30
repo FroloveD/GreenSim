@@ -2816,7 +2816,10 @@ document.addEventListener('visibilitychange', ()=>{
   // Единая точка записи координат. На мобильном CSS использует !important,
   // поэтому пользовательская позиция дополнительно передаётся через custom properties.
   const writePosition=(left,top)=>{
-    dock.style.left=left+'px';dock.style.top=top+'px';dock.style.transform='none';
+    // После ручного перемещения панель должна перейти с CSS-якорей на
+    // явные координаты; иначе bottom/right могут продолжать её фиксировать.
+    dock.style.left=left+'px';dock.style.top=top+'px';
+    dock.style.right='auto';dock.style.bottom='auto';dock.style.transform='none';
     if(isMobile()&&userPositioned){
       dock.classList.add('user-positioned');
       dock.style.setProperty('--dock-user-left',left+'px');
