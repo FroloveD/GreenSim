@@ -93,6 +93,9 @@ const ok = (condition, label, detail) => {
   // Проверяем игровую раскладку на обычном портретном экране телефона.
   await page.setViewportSize({width:390,height:844});
   await page.waitForTimeout(80);
+  // Для теста внутренней прокрутки ограничиваем панель: на высоком телефоне
+  // её содержимое может целиком помещаться, и естественного overflow нет.
+  await page.evaluate(()=>document.getElementById('controlDock').style.setProperty('max-height','180px','important'));
   await page.evaluate(()=>{
     document.getElementById('mainMenu')?.classList.remove('on');
     document.body.classList.remove('menu-open');
@@ -151,9 +154,6 @@ const ok = (condition, label, detail) => {
   ok(gameLayout.viewToggleVisible,'режимы вида скрыты за отдельной пиктограммой');
   ok(gameLayout.frontRemoved,'фронтальный вид полностью удалён из интерфейса');
   ok(gameLayout.dockWithinPortrait,'панель инструментов размещена в портретной области экрана');
-  // На обычном телефоне панель может помещаться целиком. Для регрессии
-  // прокрутки искусственно ограничиваем высоту, не меняя её содержимое.
-  await page.evaluate(()=>document.getElementById('controlDock').style.setProperty('max-height','180px','important'));
   const dockScroll=await page.evaluate(()=>{
     const dock=document.getElementById('controlDock');
     const before=dock.scrollTop;
