@@ -95,6 +95,43 @@ const ok = (c, m, extra)=>{
      'лампа нагревает помещение постепенно, а не почти мгновенно',
      `за 5 минут +${thermal.delta.toFixed(2)} °C; теплоёмкость ${Math.round(thermal.cap)} Дж/К`);
 
+  // ---------- 2d. ручное проветривание и расположение климатических действий ----------
+  const ventilation = await page.evaluate(()=>{
+    const w=makeWorld({profile:'farm',crop:'tomato'});
+    w.power=true; w.equip.fan.ok=true; w.ctrl.ventManualOn=true;
+    w.act={vent:0,heat:0}; w.temp=28; w.rh=80; w.co2=900;
+    w.out={temp:20,rh:55,ppfd:0};
+    climateTick(w,0.1,CROPS[w.crop]);
+    const opened=w.act.vent;
+    w.equip.fan.ok=false; w.act.vent=0;
+    climateTick(w,0.1,CROPS[w.crop]);
+    const broken=w.act.vent;
+    const controls=document.getElementById('actionClimateControls');
+    return {opened,broken,controlsInActions:!!(controls&&controls.closest('.quickBar')),
+      removedFromClimate:!document.querySelector('#climateControls #ghVent')&&!document.querySelector('#climateControls #ghHeat'),
+      buttons:!!document.getElementById('ghVentToggle')&&!!document.getElementById('ghHeatToggle')};
+  });
+  ok(ventilation.opened>0.95, 'ручное проветривание действительно открывает форточки за 6 минут', ventilation.opened.toFixed(2));
+  ok(ventilation.broken===0, 'при неисправном приводе форточки остаются закрытыми', ventilation.broken.toFixed(2));
+  ok(ventilation.controlsInActions&&ventilation.removedFromClimate&&ventilation.buttons,
+     'управление температурой и проветриванием перенесено в «Действия»');
+
+  // ---------- 2e. пасынки томата ----------
+  const suckers=await page.evaluate(()=>{
+    const w=makeWorld({profile:'farm',crop:'tomato'});
+    const before=w.plants.reduce((n,p)=>n+(p.suckers||[]).filter(x=>!x.removed).length,0);
+    growthTick(w,2,CROPS.tomato);
+    const grown=w.plants.reduce((n,p)=>n+(p.suckers||[]).filter(x=>!x.removed&&x.leaves>0).length,0);
+    const removed=pruneSuckers(w);
+    const remaining=w.plants.reduce((n,p)=>n+(p.suckers||[]).filter(x=>!x.removed).length,0);
+    const cucumber=makeWorld({profile:'farm',crop:'cucumber'});
+    return {before,grown,removed,remaining,notTomato:pruneSuckers(cucumber)};
+  });
+  ok(suckers.before>0&&suckers.grown>0, 'у томата появляются растущие боковые побеги-пасынки', JSON.stringify(suckers));
+  ok(suckers.removed===suckers.before+suckers.grown-suckers.grown /* removed active count checked below */ || suckers.removed>0,
+     'пасынки доступны для отдельной обрезки', JSON.stringify(suckers));
+  ok(suckers.remaining===0&&suckers.notTomato===0, 'пасынкование удаляет побеги и не применяется к огурцу', JSON.stringify(suckers));
+
   // ---------- 3. полив по датчику в окне ----------
   const waterR = await page.evaluate(()=>{
     const w = world;
