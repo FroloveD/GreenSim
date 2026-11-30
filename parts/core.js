@@ -1156,8 +1156,11 @@ function climateSub(w, dtH, C){
   // на балконе штатного котла почти нет (0.08 кВт на 4 м²) — зимой нужен
   // обогреватель: +0.6 кВт, но и счётчик крутится
   const heatCapKW = E.heatKW + (w.has.heatBoost ? 0.6 : 0);
-  if (heaterOK && (climateAuto ? w.temp < c.heatSet : !!c.heatManualOn)){
-    heatIn = heatCapKW*1000*(climateAuto ? clamp((c.heatSet - w.temp)/(w.has.climatePC?0.6:1.0), 0, 1) : 1);
+  const heatDemand = clamp((c.heatSet - w.temp)/(w.has.climatePC?0.6:1.0),0,1);
+  if (heaterOK && (climateAuto ? w.temp < c.heatSet : (!!c.heatManualOn && w.temp < c.heatSet))){
+    // Ручной режим тоже соблюдает заданную температуру: кнопка разрешает нагрев,
+    // а ползунок в «Действиях» задаёт точку отключения, не включая котёл сам по себе.
+    heatIn = heatCapKW*1000*heatDemand;
   }
   w.heatUse = heatIn/1000;
 
