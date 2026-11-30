@@ -2653,6 +2653,8 @@ function rebuildGraph(w){
     const stems = {};
     for (let i=0;i<(p.nPhy||0);i++) stems[i] = organNode(p.root, 'stem', 'internode#'+(i+1));
     for (const lf of p.leaves) lf.node = organNode(stems[lf.i] || p.root, 'leaf', 'leaf#'+(lf.i+1));
+    if (!Array.isArray(p.suckers)) p.suckers=[];
+    for (const sucker of p.suckers) sucker.node = organNode(stems[sucker.i] || p.root,'sucker','пасынок#'+(sucker.i+1));
     for (const tr of p.trusses){
       tr.node = organNode(stems[tr.i] || p.root, 'truss', 'truss#'+tr.i);
       for (const f of tr.fruits) f.node = organNode(tr.node, 'fruit', 'fruit');
