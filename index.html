@@ -6422,12 +6422,12 @@ const SHEET_TABS = {
     {k:'log',   t:'Журнал',p:['log']}
   ],
   phone: [
-    {k:'climate', t:'Климат', p:['climate','risks']},
-    {k:'why',     t:'Почему', p:['why']},
-    {k:'money',   t:'Деньги', p:['finance']},
-    {k:'tasks',   t:'Дела',   p:['goals','missions']},
-    {k:'stock',   t:'Склад',  p:['stock','contracts','net']},
-    {k:'mail',    t:'Почта',  p:['mail','log']}
+    // Четыре контекстных раздела вместо шести разрозненных кнопок.
+    // Каждый раздел открывает панели только одной колонки — без наложения шторок.
+    {k:'overview',  t:'Обзор',     p:['climate','risks','why','finance']},
+    {k:'tasks',     t:'Задачи',    p:['goals','missions']},
+    {k:'resources', t:'Ресурсы',   p:['stock','tanks','contracts','net']},
+    {k:'history',   t:'История',   p:['mail','log']}
   ]
 };
 let sheetTab = null;
