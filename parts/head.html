@@ -1396,8 +1396,8 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   }
 
   /* ===== Мобильная система управления: навигация + контекстная панель действий ===== */
-  /* #dashGrid — отдельный слой над шапкой; интерактивность остаётся только у его контролов. */
-  #dashGrid{z-index:31}
+  /* #dashGrid начинается ниже шапки, но его controlDock должен быть выше неё по hit-testing. */
+  #dashGrid{z-index:71}
   #mobileNav,#mobileActionSheet{display:none}
   @media(max-width:720px){
     :root{--mobile-nav-h:58px}
