@@ -1623,25 +1623,13 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
         <div id="climateDetails" class="fold-content">
         <div id="gaugeDetails"></div>
         <div id="climateControls" class="climate-controls">
-          <div class="climate-control">
-            <label for="ghHeat" class="sensor-label" data-tip-key="heatSet" data-tip="В ручном режиме отопление работает только когда включено кнопкой. Уставка используется после открытия климатической автоматизации." tabindex="0" role="button">Отопление · уставка автоматики<i>ⓘ</i></label>
-            <div class="climate-value"><b id="ghHeatVal">—</b></div>
-            <button type="button" class="btn" id="ghHeatToggle">Отопление: выкл</button>
-            <input id="ghHeat" type="range" min="8" max="28" step="0.5" value="0">
-          </div>
-          <div class="climate-control">
-            <label for="ghVent" class="sensor-label" data-tip-key="ventSet" data-tip="В ручном режиме проветривание работает только когда включено кнопкой. Уставка используется после открытия климатической автоматизации." tabindex="0" role="button">Проветривание · уставка автоматики<i>ⓘ</i></label>
-            <div class="climate-value"><b id="ghVentVal">—</b></div>
-            <button type="button" class="btn" id="ghVentToggle">Проветривание: выкл</button>
-            <input id="ghVent" type="range" min="14" max="38" step="0.5" value="0">
-          </div>
           <div class="climate-control" id="ghCo2Control">
             <label for="ghCo2" class="sensor-label" data-tip-key="co2Set" data-tip="Целевая концентрация CO₂ для обогащения воздуха. Используйте её только при наличии оборудования и достаточном освещении." tabindex="0" role="button">Целевой CO₂<i>ⓘ</i></label>
             <div class="climate-value"><b id="ghCo2Val">—</b></div>
             <input id="ghCo2" type="range" min="400" max="1200" step="25" value="0">
             <div class="hint" id="ghCo2Hint"></div>
           </div>
-          <div class="hint">В начале кампании включайте и выключайте отопление и проветривание вручную. Уставки температуры начнут управлять ими после открытия полной климатической автоматизации.</div>
+          <div class="hint">Здесь отображаются параметры среды и датчиков. Ручное управление отоплением, температурой и проветриванием находится во вкладке «Действия».</div>
         </div>
         <div class="hint" id="driftHint"></div>
         </div>
@@ -1722,6 +1710,23 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
         <button class="btn quick-icon" id="btnShadeQuick" type="button" aria-label="Переключить затенение" title="Переключить затенение">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v2m0 10v2M1 8h2m10 0h2m-2.1-4.9-1.4 1.4M4.5 11.5l-1.4 1.4m10.8 0-1.4-1.4M4.5 4.5 3.1 3.1M4 18h16M6 15l-2 3m7-3-2 3m7-3-2 3"/></svg>
         </button>
+        <button class="btn quick-icon" id="btnPruneSuckers" type="button" aria-label="Удалить пасынки" title="Удалить пасынки томатов">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V4m0 8c-5 0-7-3-7-7 4 0 7 2 7 7Zm0-3c0-4 3-7 7-7 0 4-2 7-7 7Zm0 7 5-4m-5 1-4-3"/></svg>
+        </button>
+        <div id="actionClimateControls" aria-label="Управление климатом в действиях">
+          <div class="action-climate-control">
+            <label for="ghHeat">Температура / отопление <b id="ghHeatVal">—</b></label>
+            <button type="button" class="btn" id="ghHeatToggle">Отопление: выкл</button>
+            <input id="ghHeat" type="range" min="8" max="28" step="0.5" value="18">
+            <small id="ghHeatStatus">Ручное управление</small>
+          </div>
+          <div class="action-climate-control">
+            <label for="ghVent">Проветривание при температуре <b id="ghVentVal">—</b></label>
+            <button type="button" class="btn" id="ghVentToggle">Проветривание: выкл</button>
+            <input id="ghVent" type="range" min="14" max="38" step="0.5" value="24">
+            <small id="ghVentStatus">Форточки закрыты</small>
+          </div>
+        </div>
         <span class="hint" id="sceneHint">Плод — собрать · лист — обрезать · горшок — полить · лампа — свет</span>
         </div>
         <button type="button" class="btn dockRotate" id="dockRotate" aria-label="Повернуть панель" title="Переключить горизонтальное/вертикальное расположение">↕</button>
