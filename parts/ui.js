@@ -1510,6 +1510,7 @@ function renderLog(){
 /* ---------------- магазин ---------------- */
 const OWNED = {
   thermo:w=>w.has.alarm, sticky:w=>w.has.sticky, circFan:w=>w.has.circFan,
+  heaterMini:w=>!!w.has.heatBoost,
   mechanicalTimer:w=>!!(w.has.mechanicalTimer||w.has.electronicTimer||w.has.autoTimer),
   electronicTimer:w=>!!(w.has.electronicTimer||w.has.autoTimer),
   handDose:w=>w.has.handDose, ledStrip:w=>w.has.ledStrip, humid:w=>w.has.humid,
