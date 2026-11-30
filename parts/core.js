@@ -125,7 +125,7 @@ const PROFILES = {
   },
   balcony: {
     id:'balcony', name:'Балкон', heating:'apartment', start:100, area:4, startDoy:91, priceF:6.5,
-    fixedDay:0.3, heatPerM2:0.02, uaPerM2:9.0, volPerM2:2.4, capPerM2:12.0e3, lampPerM2:120,
+    fixedDay:0.3, heatPerM2:0.05, uaPerM2:9.0, volPerM2:2.4, capPerM2:12.0e3, lampPerM2:120,
     co2PerM2:0, labor:1.0, upgF:0.35, loanMax:300, riskF:0.35, tauF:0.72,
     note:'4 м² на балконе: два горшка, лампа и упорство'
   },
@@ -1167,9 +1167,12 @@ function climateSub(w, dtH, C){
   const radiatorKW = apartmentHeating ? E.heatKW : 0;
   const greenhouseKW = apartmentHeating ? 0 : E.heatKW;
   const miniHeaterKW = apartmentHeating && w.has.heatBoost && w.power ? 0.6 : 0;
+  // Старые сохранения могли содержать купленный до разделения дополнительный
+  // обогреватель в теплице. Сохраняем его эффект, но больше не продаём там.
+  const legacyGreenhouseBoostKW = !apartmentHeating && w.has.heatBoost && w.power ? 0.6 : 0;
   if (heaterOK && heatingDemand){
-    heatIn = (radiatorKW + miniHeaterKW + greenhouseKW)*1000*modulation;
-    electricHeaterIn = miniHeaterKW*1000*modulation;
+    heatIn = (radiatorKW + miniHeaterKW + greenhouseKW + legacyGreenhouseBoostKW)*1000*modulation;
+    electricHeaterIn = (miniHeaterKW + legacyGreenhouseBoostKW)*1000*modulation;
   }
   // В квартире оплачивается только дополнительный электрообогреватель:
   // тепло от центральной батареи входит в бытовое отопление. Для теплицы
