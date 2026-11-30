@@ -953,7 +953,7 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   /* Перемещаемая панель управления: горизонтальная по умолчанию, вертикальная по кнопке поворота. */
   #center>.controlDock{
     position:fixed;top:calc(var(--topH,52px) + 16px);left:50%;transform:translateX(-50%);
-    z-index:60;box-sizing:border-box;width:max-content;max-width:calc(100vw - 12px);
+    z-index:125;box-sizing:border-box;width:max-content;max-width:calc(100vw - 12px);
     display:flex;flex-direction:row;align-items:center;justify-content:flex-start;
     gap:5px;padding:5px!important;margin:0;
     overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;
@@ -1393,6 +1393,100 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
       transform:none!important;
       z-index:60!important;
     }
+  }
+
+  /* ===== Мобильная система управления: навигация + контекстная панель действий ===== */
+  #mobileNav,#mobileActionSheet{display:none}
+  @media(max-width:720px){
+    :root{--mobile-nav-h:58px}
+    #top{
+      grid-template-columns:minmax(0,1fr)!important;
+      grid-template-areas:"metrics"!important;
+      row-gap:0!important;
+      padding:6px 7px!important;
+      max-height:none!important;
+    }
+    #top>.tabs{display:none!important}
+    #top>.metrics{
+      grid-area:metrics!important;
+      grid-template-areas:"day date money climate" "speeds speeds speeds speeds"!important;
+      grid-template-columns:repeat(4,minmax(0,1fr))!important;
+    }
+    #dashGrid{
+      top:calc(var(--topH) + 8px + env(safe-area-inset-top))!important;
+      bottom:calc(var(--mobile-nav-h) + 14px + env(safe-area-inset-bottom))!important;
+      left:6px!important;right:6px!important;
+    }
+    #center>.controlDock{display:none!important}
+    #mobileNav{
+      position:fixed;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+      left:6px;right:6px;bottom:calc(6px + env(safe-area-inset-bottom));
+      min-height:var(--mobile-nav-h);z-index:130;
+      gap:4px;padding:5px;
+      background:linear-gradient(180deg,#302315,#21180f);
+      border:2px solid var(--ink);border-radius:7px;
+      box-shadow:3px 3px 0 rgba(10,8,6,.85);
+    }
+    #mobileNav button{
+      min-width:0;min-height:44px;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:2px;
+      padding:3px 1px;border:1px solid transparent;border-radius:4px;
+      background:transparent;color:var(--dim);font:inherit;
+      touch-action:manipulation;
+    }
+    #mobileNav button>span{font-size:18px;line-height:1}
+    #mobileNav button>small{font-size:9px;line-height:1.1;font-weight:800;white-space:nowrap}
+    #mobileNav button.on{background:var(--acc);border-color:var(--ink);color:#1a1206;box-shadow:2px 2px 0 var(--ink)}
+    #dock{
+      display:none!important;position:fixed!important;
+      left:6px!important;right:6px!important;
+      bottom:calc(var(--mobile-nav-h) + 14px + env(safe-area-inset-bottom))!important;
+      z-index:120!important;gap:4px!important;padding:5px!important;
+      max-width:none!important;overflow-x:auto!important;
+      background:#21180f!important;border:2px solid var(--ink)!important;
+      box-shadow:3px 3px 0 rgba(10,8,6,.75)!important;
+    }
+    body.on-gh.narrow.sheet-open #dock{display:flex!important}
+    #dock button{flex:1 1 0!important;min-width:0!important;min-height:38px!important;
+      padding:5px 3px!important;font-size:9px!important;letter-spacing:0!important}
+    #dashGrid .col.left,#dashGrid .col.right{
+      left:6px!important;right:6px!important;
+      bottom:calc(var(--mobile-nav-h) + 66px + env(safe-area-inset-bottom))!important;
+      top:auto!important;max-height:min(54dvh,440px)!important;
+      overflow-y:auto!important;overscroll-behavior:contain;
+    }
+    #dashGrid .col .panel.sel{max-height:100%;overflow-y:auto}
+    #mobileActionSheet{
+      position:fixed;display:none;left:6px;right:6px;
+      bottom:calc(var(--mobile-nav-h) + 14px + env(safe-area-inset-bottom));
+      z-index:118;flex-direction:column;gap:7px;
+      max-height:min(38dvh,300px);overflow-y:auto;
+      padding:9px;background:#21180f;border:2px solid var(--ink);
+      border-radius:7px;box-shadow:3px 3px 0 rgba(10,8,6,.8);
+      overscroll-behavior:contain;
+    }
+    body.on-gh.mobile-actions-open #mobileActionSheet{display:flex}
+    .mobile-action-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .mobile-action-head strong{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--acc)}
+    #mobileCameraToggle{min-height:34px;padding:5px 9px;font-size:10px}
+    #mobileActionTools .quickBar{
+      display:flex!important;flex-wrap:nowrap;justify-content:space-around;
+      gap:7px;padding:2px 0;overflow-x:auto;touch-action:pan-x;
+    }
+    #mobileActionTools .quickBar .quick-icon{
+      flex:0 0 46px;width:46px;height:46px;min-height:46px;
+      display:flex;align-items:center;justify-content:center;
+    }
+    #mobileActionTools .quickBar .quick-icon svg{width:24px;height:24px}
+    #mobileActionTools #sceneHint{display:none!important}
+    #mobileActionTools .camBar{display:none!important;flex-wrap:wrap;justify-content:center;gap:5px}
+    body.mobile-camera-open #mobileActionTools .camBar{display:flex!important}
+    #mobileActionTools .camBar>button{min-width:40px;min-height:40px;padding:6px}
+    #mobileActionTools .camBar .camNav{display:flex;flex-wrap:wrap;justify-content:center}
+    #page-shop,#page-settings{padding-bottom:calc(var(--mobile-nav-h) + 22px + env(safe-area-inset-bottom))!important}
+    #page-shop.on,#page-settings.on{overflow-y:auto;overscroll-behavior:contain}
+    body.menu-open #mobileNav,body.menu-open #mobileActionSheet{display:none!important}
+    #toast{z-index:140}
   }
 </style>
 </head>
@@ -1871,8 +1965,26 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
 <!-- карточка органа под курсором -->
 <div id="hoverCard"></div>
 
-<!-- док: выбор панели на планшете и телефоне -->
+<!-- Вторичная навигация по информационным панелям; открывается из мобильного раздела «Данные». -->
 <div id="dock"></div>
+
+<!-- Мобильная панель частых действий. Сами кнопки остаются теми же DOM-узлами,
+     чтобы обработчики игрового управления не дублировались. -->
+<section id="mobileActionSheet" aria-label="Быстрые действия">
+  <div class="mobile-action-head">
+    <strong>Быстрые действия</strong>
+    <button type="button" id="mobileCameraToggle" aria-expanded="false">Камера и вид</button>
+  </div>
+  <div id="mobileActionTools"></div>
+</section>
+
+<nav id="mobileNav" aria-label="Основная навигация">
+  <button type="button" data-mobile-nav="greenhouse" class="on"><span aria-hidden="true">⌂</span><small>Сцена</small></button>
+  <button type="button" data-mobile-nav="actions"><span aria-hidden="true">⚙</span><small>Действия</small></button>
+  <button type="button" data-mobile-nav="shop"><span aria-hidden="true">▣</span><small>Магазин</small></button>
+  <button type="button" data-mobile-nav="panels"><span aria-hidden="true">▤</span><small>Данные</small></button>
+  <button type="button" data-mobile-nav="settings"><span aria-hidden="true">☷</span><small>Настройки</small></button>
+</nav>
 
 <div id="toast"></div>
 <script>
