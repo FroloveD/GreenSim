@@ -1396,6 +1396,8 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   }
 
   /* ===== Мобильная система управления: навигация + контекстная панель действий ===== */
+  /* #dashGrid — отдельный слой над шапкой; интерактивность остаётся только у его контролов. */
+  #dashGrid{z-index:31}
   #mobileNav,#mobileActionSheet{display:none}
   @media(max-width:720px){
     :root{--mobile-nav-h:58px}
@@ -1900,9 +1902,10 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     Переход между видами плавный: из «грядки» и «растения» камера выходит в свободный вид без прыжка.
     Клик (без перетаскивания) по плоду — сбор, по листу — обрезка, по растению — фокус.</p>
     <h3>Планшет и телефон</h3>
-    <p>На широком экране три колонки. На планшете и телефоне правая часть интерфейса уезжает в шторку:
-    внизу — док с кнопками «Климат», «Почему», «Деньги», «Дела», «Склад», «Почта»; сцена занимает весь экран,
-    панель открывается поверх и закрывается повторным нажатием. Всё управление — пальцем.</p>
+    <p>На широком экране три колонки. На планшете панели открываются нижним доком.
+    На телефоне нижняя навигация разделена на «Сцена», «Действия», «Магазин», «Данные» и «Настройки».
+    Частые действия открываются отдельной компактной панелью, ракурсы камеры — по запросу.
+    В «Данных» доступны группы «Обзор», «Задачи», «Ресурсы» и «История». Одновременно открыта только одна панель.</p>
     <h3>Цель</h3>
     <p>Сезон 90 дней. Считается итоговая прибыль: урожай + контракты − энергия − CO₂ − вода и удобрения − труд − фиксированные расходы − штрафы. Профиль «Хобби» стартует с <span data-eur="1000"></span>, «Ферма» — <span data-eur="10000"></span>, «Агрокомплекс» — <span data-eur="100000"></span>.</p>
     <p class="hint">Модель: граф органов + воксельная трассировка света + Фаркуар + энергобаланс теплицы. Подробности — в readme.md и GDD.md.</p>
@@ -7831,7 +7834,16 @@ function clearTutorTarget(){
   document.querySelectorAll('.tutor-target').forEach(el=>el.classList.remove('tutor-target'));
 }
 function tutorTarget(){
-  const selectors = ['.camBar','.speeds','[data-tab="settings"]','[data-tab="shop"]','[data-buy="thermo"]','[data-buy="sticky"]','[data-tab="greenhouse"]','#ghHeat'];
+  const phone=window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
+  const selectors = [
+    phone?'#mobileNav [data-mobile-nav="actions"]':'.camBar',
+    '.speeds',
+    phone?'#mobileNav [data-mobile-nav="settings"]':'[data-tab="settings"]',
+    phone?'#mobileNav [data-mobile-nav="shop"]':'[data-tab="shop"]',
+    '[data-buy="thermo"]','[data-buy="sticky"]',
+    phone?'#mobileNav [data-mobile-nav="greenhouse"]':'[data-tab="greenhouse"]',
+    '#ghHeat'
+  ];
   return document.querySelector(selectors[tutorStep] || '');
 }
 function renderTutor(){
