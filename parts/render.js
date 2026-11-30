@@ -423,6 +423,22 @@ function drawScene(){
       if (p.nPhy < C.maxPhy) dot3({x:p.x, y:nodeYw(C,p.nPhy)+0.03, z:p.z}, 0.012, '#a8d06a');
     }});
 
+    // Пасынки томатов: боковые побеги отходят из пазух листьев и растут отдельно от главного стебля.
+    for (const sucker of (p.suckers||[])){
+      if(sucker.removed) continue;
+      const base={x:p.x,y:nodeYw(C,sucker.i),z:p.z};
+      const tip={x:p.x+Math.cos(sucker.az)*sucker.length,y:base.y+sucker.length*0.68,z:p.z+Math.sin(sucker.az)*sucker.length};
+      items.push({z:depthOf(tip),draw(){
+        line3(base,tip,isSel?'#c8ea70':'#829b4e',2.1);
+        for(let li=0;li<sucker.leaves;li++){
+          const f=(li+1)/(sucker.leaves+1);
+          const mid={x:base.x+(tip.x-base.x)*f,y:base.y+(tip.y-base.y)*f,z:base.z+(tip.z-base.z)*f};
+          const side=(li%2?1:-1)*0.018;
+          dot3({x:mid.x+Math.cos(sucker.az+Math.PI/2)*side,y:mid.y+0.012,z:mid.z+Math.sin(sucker.az+Math.PI/2)*side},0.009,'#8ebc55');
+        }
+      }});
+    }
+
     // листья
     for (const lf of p.leaves){
       if (lf.area < 2e-4 && !lf.dead) continue;
