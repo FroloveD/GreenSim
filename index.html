@@ -1401,6 +1401,11 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   /* Пустая область шапки не должна перехватывать клики по сцене и панели управления. */
   #top{pointer-events:none}
   #top>*{pointer-events:auto}
+  #dock .data-panel-picker{display:flex;flex-direction:column;gap:4px;width:100%;margin:0}
+  #dock .data-panel-picker>span{font-size:10px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+  #dock select{width:100%;min-width:0;min-height:38px;padding:7px 30px 7px 9px;
+    border:2px solid var(--ink);border-radius:4px;background:#2b2116;color:var(--txt);
+    font:inherit;font-size:12px;font-weight:800}
   #mobileNav,#mobileActionSheet{display:none}
   @media(max-width:720px){
     :root{--mobile-nav-h:58px}
@@ -1446,21 +1451,28 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
       display:none!important;position:fixed!important;
       left:6px!important;right:6px!important;
       bottom:calc(var(--mobile-nav-h) + 14px + env(safe-area-inset-bottom))!important;
-      z-index:120!important;gap:4px!important;padding:5px!important;
-      max-width:none!important;overflow-x:auto!important;
+      z-index:120!important;padding:6px!important;
+      max-width:none!important;overflow:visible!important;
       background:#21180f!important;border:2px solid var(--ink)!important;
       box-shadow:3px 3px 0 rgba(10,8,6,.75)!important;
     }
-    body.on-gh.narrow.sheet-open #dock{display:flex!important}
-    #dock button{flex:1 1 0!important;min-width:0!important;min-height:38px!important;
-      padding:5px 3px!important;font-size:9px!important;letter-spacing:0!important}
+    body.on-gh.narrow.sheet-open #dock{display:block!important}
+    #dock .data-panel-picker{display:flex!important;flex-direction:column;gap:4px;width:100%;margin:0}
+    #dock .data-panel-picker>span{font-size:9px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+    #dock select{display:block!important;width:100%;min-width:0;min-height:38px;padding:7px 30px 7px 9px;
+      border:2px solid var(--ink);border-radius:4px;background:#2b2116;color:var(--txt);
+      font:inherit;font-size:12px;font-weight:800}
     #dashGrid .col.left,#dashGrid .col.right{
       left:6px!important;right:6px!important;
-      bottom:calc(var(--mobile-nav-h) + 66px + env(safe-area-inset-bottom))!important;
-      top:auto!important;max-height:min(54dvh,440px)!important;
+      top:calc(var(--topH) + 8px + env(safe-area-inset-top))!important;
+      bottom:calc(var(--mobile-nav-h) + 82px + env(safe-area-inset-bottom))!important;
+      height:auto!important;max-height:none!important;
       overflow-y:auto!important;overscroll-behavior:contain;
     }
-    #dashGrid .col .panel.sel{max-height:100%;overflow-y:auto}
+    #dashGrid .col .panel.sel{display:block!important;flex:0 0 auto!important;
+      min-height:0!important;max-height:none!important;height:auto!important;overflow:visible!important}
+    #dashGrid .col .panel.sel .panel-body{display:block!important;max-height:none!important;overflow:visible!important}
+    #dashGrid .col.left #alerts,#dashGrid .col.left #diagnosis{max-height:none!important;overflow:visible!important}
     #mobileActionSheet{
       position:fixed;display:none;left:6px;right:6px;
       bottom:calc(var(--mobile-nav-h) + 14px + env(safe-area-inset-bottom));
@@ -6540,7 +6552,7 @@ function setMobileNav(action){
     if(page!=='greenhouse')setPage('greenhouse');
     bodyCls('remove','mobile-actions-open');
     bodyCls('remove','mobile-camera-open');
-    if(sheetTab)closeSheet();else toggleSheet('overview');
+    if(sheetTab)closeSheet();else toggleSheet('climate');
     syncMobileNav();
   }
 }
@@ -6579,19 +6591,32 @@ function bodyCls(mode, cls, on){
 }
 const SHEET_TABS = {
   tablet: [
-    {k:'mail',  t:'Почта', p:['mail']},
-    {k:'tasks', t:'Дела',  p:['goals','missions']},
-    {k:'stock', t:'Склад', p:['stock','tanks','contracts']},
-    {k:'net',   t:'Сеть',  p:['net']},
-    {k:'log',   t:'Журнал',p:['log']}
+    {k:'climate',t:'Климат',p:['climate']},
+    {k:'why',t:'Почему так',p:['why']},
+    {k:'risks',t:'Риски',p:['risks']},
+    {k:'finance',t:'Финансы',p:['finance']},
+    {k:'mail',t:'Почта наставника',p:['mail']},
+    {k:'goals',t:'Цели сезона',p:['goals']},
+    {k:'missions',t:'Задания',p:['missions']},
+    {k:'stock',t:'Склад',p:['stock']},
+    {k:'tanks',t:'Баки и возможности',p:['tanks']},
+    {k:'net',t:'Сеть теплиц',p:['net']},
+    {k:'contracts',t:'Контракты',p:['contracts']},
+    {k:'log',t:'Журнал',p:['log']}
   ],
   phone: [
-    // Четыре контекстных раздела вместо шести разрозненных кнопок.
-    // Каждый раздел открывает панели только одной колонки — без наложения шторок.
-    {k:'overview',  t:'Обзор',     p:['climate','risks','why','finance']},
-    {k:'tasks',     t:'Задачи',    p:['goals','missions']},
-    {k:'resources', t:'Ресурсы',   p:['stock','tanks','contracts','net']},
-    {k:'history',   t:'История',   p:['mail','log']}
+    {k:'climate',t:'Климат',p:['climate']},
+    {k:'why',t:'Почему так',p:['why']},
+    {k:'risks',t:'Риски',p:['risks']},
+    {k:'finance',t:'Финансы',p:['finance']},
+    {k:'mail',t:'Почта наставника',p:['mail']},
+    {k:'goals',t:'Цели сезона',p:['goals']},
+    {k:'missions',t:'Задания',p:['missions']},
+    {k:'stock',t:'Склад',p:['stock']},
+    {k:'tanks',t:'Баки и возможности',p:['tanks']},
+    {k:'net',t:'Сеть теплиц',p:['net']},
+    {k:'contracts',t:'Контракты',p:['contracts']},
+    {k:'log',t:'Журнал',p:['log']}
   ]
 };
 let sheetTab = null;
@@ -6604,10 +6629,19 @@ function applySheet(){
   const tabs = SHEET_TABS[layoutKind()] || [];
   const t = tabs.find(x=>x.k===sheetTab);
   if (!t) return;
-  for (const k of t.p){
-    const el = document.querySelector(`#dashGrid .panel[data-p="${k}"]`);
-    if (el) el.classList.add('sel');
-  }
+  const el = document.querySelector(`#dashGrid .panel[data-p="${t.p[0]}"]`);
+  if (!el) return;
+  el.classList.add('sel');
+  // В режиме одной панели содержимое всегда раскрыто, даже если ранее
+  // пользователь сворачивал эту карточку в обычном дашборде.
+  el.classList.remove('is-collapsed');
+  el.querySelectorAll('[data-panel-fold]').forEach(btn=>{
+    const target=$(btn.dataset.foldTarget);
+    if(target)target.hidden=false;
+    btn.setAttribute('aria-expanded','true');
+    const icon=btn.querySelector('.fold-icon');
+    if(icon)icon.textContent='−';
+  });
 }
 function buildDock(){
   const kind = layoutKind();
@@ -6620,18 +6654,22 @@ function buildDock(){
   const vis = k => { const el = panelOf(k); return !!el && el.style.display !== 'none'; };
   const tabs = SHEET_TABS[kind].filter(t=>t.p.some(vis));
   if (sheetTab && !tabs.some(t=>t.k===sheetTab)){ sheetTab = null; bodyCls('remove','sheet-open'); }
-  dock.innerHTML = tabs.map(t=>`<button data-sheet="${t.k}" class="${sheetTab===t.k?'on':''}">${t.t}</button>`).join('');
-  dock.querySelectorAll('button').forEach(b=>b.onclick=()=>toggleSheet(b.dataset.sheet));
+  dock.innerHTML = `<label class="data-panel-picker"><span>Показать плашку</span><select id="dataPanelSelect" aria-label="Выбрать информационную плашку">
+    <option value="">Выберите плашку…</option>
+    ${tabs.map(t=>`<option value="${t.k}" ${sheetTab===t.k?'selected':''}>${t.t}</option>`).join('')}
+  </select></label>`;
+  const picker=$('dataPanelSelect');
+  if(picker)picker.onchange=()=>{if(picker.value)toggleSheet(picker.value);};
   applySheet();
   if(typeof syncMobileNav==='function')syncMobileNav();
 }
 function toggleSheet(k){
   bodyCls('remove','mobile-actions-open');
-  sheetTab = (sheetTab===k) ? null : k;
+  sheetTab = k || null;
   bodyCls('toggle','sheet-open', !!sheetTab);
   buildDock();
   if (sheetTab) renderAll();
-  if (sheetTab) toast('Панель «'+((SHEET_TABS[layoutKind()].find(t=>t.k===sheetTab)||{}).t||'')+'» открыта — нажмите ещё раз, чтобы скрыть');
+  if (sheetTab) toast('Открыта плашка «'+((SHEET_TABS[layoutKind()].find(t=>t.k===sheetTab)||{}).t||'')+'»');
   if(typeof syncMobileNav==='function')syncMobileNav();
 }
 function closeSheet(){
