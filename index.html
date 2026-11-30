@@ -1491,9 +1491,11 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     .mobile-action-head strong{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--acc)}
     #mobileCameraToggle{min-height:34px;padding:5px 9px;font-size:10px}
     #mobileActionTools .quickBar{
-      display:flex!important;flex-wrap:nowrap;justify-content:space-around;
-      gap:7px;padding:2px 0;overflow-x:auto;touch-action:pan-x;
+      display:flex!important;flex-wrap:wrap;justify-content:flex-start;
+      gap:7px;padding:2px 0;overflow:visible;touch-action:pan-y;
     }
+    #mobileActionTools #actionClimateControls{flex:1 0 100%;width:100%}
+    #mobileActionTools .action-climate-control{flex:1 1 100%;min-width:0}
     #mobileActionTools .quickBar .quick-icon{
       flex:0 0 46px;width:46px;height:46px;min-height:46px;
       display:flex;align-items:center;justify-content:center;
@@ -1509,6 +1511,16 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     body.menu-open #mobileNav,body.menu-open #mobileActionSheet{display:none!important}
     #toast{z-index:140}
   }
+
+  #actionClimateControls{display:flex;flex:1 1 100%;gap:7px;align-items:stretch;flex-wrap:wrap;min-width:0}
+  .action-climate-control{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:center;flex:1 1 210px;min-width:175px;padding:6px 8px;background:rgba(12,18,12,.62);border:1px solid var(--line);border-radius:7px}
+  .action-climate-control label{font-size:10px;color:var(--dim);display:flex;justify-content:space-between;gap:6px;grid-column:1/-1}
+  .action-climate-control label b{color:var(--text);white-space:nowrap}
+  .action-climate-control .btn{font-size:10px;min-height:28px;padding:3px 7px}
+  .action-climate-control input{width:100%;min-width:65px;accent-color:var(--acc)}
+  .action-climate-control small{font-size:9px;color:var(--dim);text-align:right}
+  #btnPruneSuckers:disabled{opacity:.35;filter:grayscale(1)}
+
 </style>
 </head>
 <body>
@@ -1623,25 +1635,13 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
         <div id="climateDetails" class="fold-content">
         <div id="gaugeDetails"></div>
         <div id="climateControls" class="climate-controls">
-          <div class="climate-control">
-            <label for="ghHeat" class="sensor-label" data-tip-key="heatSet" data-tip="В ручном режиме отопление работает только когда включено кнопкой. Уставка используется после открытия климатической автоматизации." tabindex="0" role="button">Отопление · уставка автоматики<i>ⓘ</i></label>
-            <div class="climate-value"><b id="ghHeatVal">—</b></div>
-            <button type="button" class="btn" id="ghHeatToggle">Отопление: выкл</button>
-            <input id="ghHeat" type="range" min="8" max="28" step="0.5" value="0">
-          </div>
-          <div class="climate-control">
-            <label for="ghVent" class="sensor-label" data-tip-key="ventSet" data-tip="В ручном режиме проветривание работает только когда включено кнопкой. Уставка используется после открытия климатической автоматизации." tabindex="0" role="button">Проветривание · уставка автоматики<i>ⓘ</i></label>
-            <div class="climate-value"><b id="ghVentVal">—</b></div>
-            <button type="button" class="btn" id="ghVentToggle">Проветривание: выкл</button>
-            <input id="ghVent" type="range" min="14" max="38" step="0.5" value="0">
-          </div>
           <div class="climate-control" id="ghCo2Control">
             <label for="ghCo2" class="sensor-label" data-tip-key="co2Set" data-tip="Целевая концентрация CO₂ для обогащения воздуха. Используйте её только при наличии оборудования и достаточном освещении." tabindex="0" role="button">Целевой CO₂<i>ⓘ</i></label>
             <div class="climate-value"><b id="ghCo2Val">—</b></div>
             <input id="ghCo2" type="range" min="400" max="1200" step="25" value="0">
             <div class="hint" id="ghCo2Hint"></div>
           </div>
-          <div class="hint">В начале кампании включайте и выключайте отопление и проветривание вручную. Уставки температуры начнут управлять ими после открытия полной климатической автоматизации.</div>
+          <div class="hint">Здесь отображаются параметры среды и датчиков. Ручное управление отоплением, температурой и проветриванием находится во вкладке «Действия».</div>
         </div>
         <div class="hint" id="driftHint"></div>
         </div>
@@ -1722,6 +1722,23 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
         <button class="btn quick-icon" id="btnShadeQuick" type="button" aria-label="Переключить затенение" title="Переключить затенение">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v2m0 10v2M1 8h2m10 0h2m-2.1-4.9-1.4 1.4M4.5 11.5l-1.4 1.4m10.8 0-1.4-1.4M4.5 4.5 3.1 3.1M4 18h16M6 15l-2 3m7-3-2 3m7-3-2 3"/></svg>
         </button>
+        <button class="btn quick-icon" id="btnPruneSuckers" type="button" aria-label="Удалить пасынки" title="Удалить пасынки томатов">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V4m0 8c-5 0-7-3-7-7 4 0 7 2 7 7Zm0-3c0-4 3-7 7-7 0 4-2 7-7 7Zm0 7 5-4m-5 1-4-3"/></svg>
+        </button>
+        <div id="actionClimateControls" aria-label="Управление климатом в действиях">
+          <div class="action-climate-control">
+            <label for="ghHeat">Температура / отопление <b id="ghHeatVal">—</b></label>
+            <button type="button" class="btn" id="ghHeatToggle">Отопление: выкл</button>
+            <input id="ghHeat" type="range" min="8" max="28" step="0.5" value="18">
+            <small id="ghHeatStatus">Ручное управление</small>
+          </div>
+          <div class="action-climate-control">
+            <label for="ghVent">Проветривание при температуре <b id="ghVentVal">—</b></label>
+            <button type="button" class="btn" id="ghVentToggle">Проветривание: выкл</button>
+            <input id="ghVent" type="range" min="14" max="38" step="0.5" value="24">
+            <small id="ghVentStatus">Форточки закрыты</small>
+          </div>
+        </div>
         <span class="hint" id="sceneHint">Плод — собрать · лист — обрезать · горшок — полить · лампа — свет</span>
         </div>
         <button type="button" class="btn dockRotate" id="dockRotate" aria-label="Повернуть панель" title="Переключить горизонтальное/вертикальное расположение">↕</button>
@@ -2978,6 +2995,15 @@ function emitPhytomer(w, p, i){
     area: 0.004, maxA, age:0, relLight:0.8, Iabs:0, A:0, dead:false
   };
   p.leaves.push(leaf); p.organs.push(stem, leaf);
+  // У индетерминантного томата пазушные почки дают боковые побеги-пасынки.
+  if ((w.crop==='tomato'||w.crop==='cherry') && i>=2 && i%3===2){
+    if (!p.suckers) p.suckers=[];
+    if (p.suckers.filter(x=>!x.removed).length<5){
+      const gs=organNode(gstem,'sucker','пасынок#'+(p.suckers.length+1));
+      const sucker={type:'sucker',id:gs.id,node:gs,i,az:az+Math.PI*0.78,age:0,length:0.035,leaves:0,removed:false};
+      p.suckers.push(sucker); p.organs.push(sucker);
+    }
+  }
   p.nPhy = i+1;
 
   if (!C.leafy && i >= C.trussStart-1 && ((i-(C.trussStart-1)) % C.trussEvery === 0)){
@@ -2998,7 +3024,7 @@ function addFruit(w, p, tr, mass){
 function makePlant(w, x, z, id){
   const C = CROPS[w.crop];
   const p = {
-    id, x, z, age:0, tt:0, nPhy:0, organs:[], leaves:[], trusses:[], fruits:[],
+    id, x, z, age:0, tt:0, nPhy:0, organs:[], leaves:[], trusses:[], fruits:[], suckers:[],
     pool:0, head:0, bio:{leaf:0.25, stem:0.22, fruit:0},
     carbonStatus:7, assimToday:0, stress:0, nutri:1, dead:false
   };
@@ -3127,7 +3153,7 @@ function climateSub(w, dtH, C){
   const stuck = (!w.equip.fan.ok) || (!w.power);
   const vBand = w.has.climatePC ? 4 : 3;          // климат-контроллер держит точнее
   const climateAuto = !!(w.auto && w.auto.full && w.auto.full.on && autoAllowed(w,"full"));
-  let ventTarget = stuck ? 0.35 : (climateAuto ? clamp((w.temp - c.ventSet)/vBand, 0, 1) : (c.ventManualOn ? 1 : 0));
+  let ventTarget = stuck ? 0 : (climateAuto ? clamp((w.temp - c.ventSet)/vBand, 0, 1) : (c.ventManualOn ? 1 : 0));
   if (climateAuto && w.temp > c.ventSet + 8) ventTarget = Math.max(ventTarget, stuck ? 0.7 : 1);
   // полная автоматизация сушит воздух, когда влажность подходит к пределу культуры:
   // это и есть та работа, за которую раньше отвечал игрок
@@ -3135,7 +3161,7 @@ function climateSub(w, dtH, C){
     const rhMax = (C && C.rhMax) || 90;
     if (w.rh > rhMax - 4) ventTarget = Math.max(ventTarget, 0.6);
   }
-  const travel = dtH/0.30;                      // полный ход ≈ 18 мин
+  const travel = dtH/0.10;                      // привод форточек проходит полный ход примерно за 6 минут
   w.act.vent += clamp(ventTarget - w.act.vent, -travel, travel);
   // тепло: термоэкран/плёнка-экран работают как «одеяло», плёнка на рамы —
   // как второй слой; для балкона это единственный способ пережить зиму
@@ -3255,6 +3281,12 @@ function growthTick(w, dtDays, C){
   for (const p of w.plants){
     if (p.dead) continue;
     p.age += dtDays;
+    if (Array.isArray(p.suckers)) for(const sucker of p.suckers){
+      if(sucker.removed) continue;
+      sucker.age += dtDays;
+      sucker.length = Math.min(0.34,0.035+sucker.age*0.055);
+      sucker.leaves = Math.min(4,Math.floor(sucker.age*1.4));
+    }
     // тепловое время: у листовых культур — фотопериод + температура
     const teff = Math.max(0, w.temp - 8);
     p.tt += teff*dtDays;
@@ -3407,6 +3439,21 @@ function pruneLeaf(w, p, lf){
   lf.dead = true; lf.area = 0; w.pruned++;
   const cost = CFG.laborHour*0.01; w.money -= cost; w.cost.labor += cost;
   return true;
+}
+function pruneSuckers(w){
+  if (w.crop!=='tomato' && w.crop!=='cherry') return 0;
+  let removed=0;
+  for(const p of w.plants){
+    if(!Array.isArray(p.suckers)) continue;
+    for(const sucker of p.suckers){
+      if(!sucker.removed){sucker.removed=true;removed++;}
+    }
+  }
+  if(removed){
+    const cost=CFG.laborHour*0.025*w.upg.laborF;
+    w.money-=cost;w.cost.labor+=cost;w.suckersPruned=(w.suckersPruned||0)+removed;
+  }
+  return removed;
 }
 
 /* ---------------- Риски: оборудование, датчики, погода, вредители ---------------- */
@@ -4375,7 +4422,7 @@ function newDay(w){
   if (w.upg.worker){
     const r = harvestAll(w);
     if (r.n) w.log.unshift({t:'Д'+w.day, m:`Работник собрал ${r.n} шт (+${Math.round(r.kg)} кг)`, k:'hl'});
-    pruneLower(w, 1);
+    pruneLower(w, 1); pruneSuckers(w);
   }
   w.log.unshift({t:'Д'+w.day, m:`${fmtDate(w.doy)} · прибыль за сутки ${profit>=0?'+':''}${money(Math.round(profit))}`, k:profit>=0?'hl':''});
   if (w.log.length>60) w.log.length = 60;
@@ -4635,11 +4682,14 @@ function rebuildGraph(w){
     const stems = {};
     for (let i=0;i<(p.nPhy||0);i++) stems[i] = organNode(p.root, 'stem', 'internode#'+(i+1));
     for (const lf of p.leaves) lf.node = organNode(stems[lf.i] || p.root, 'leaf', 'leaf#'+(lf.i+1));
+    if (!Array.isArray(p.suckers)) p.suckers=[];
+    for (const sucker of p.suckers) sucker.node = organNode(stems[sucker.i] || p.root,'sucker','пасынок#'+(sucker.i+1));
     for (const tr of p.trusses){
       tr.node = organNode(stems[tr.i] || p.root, 'truss', 'truss#'+tr.i);
       for (const f of tr.fruits) f.node = organNode(tr.node, 'fruit', 'fruit');
     }
     if (!p.organs) p.organs = [];
+    if (!Array.isArray(p.suckers)) p.suckers=[];
   }
   return w;
 }
@@ -5512,6 +5562,22 @@ function drawScene(){
       ctx.lineWidth = Math.max(1.2, 1.6 + p.nPhy*0.06); ctx.stroke();
       if (p.nPhy < C.maxPhy) dot3({x:p.x, y:nodeYw(C,p.nPhy)+0.03, z:p.z}, 0.012, '#a8d06a');
     }});
+
+    // Пасынки томатов: боковые побеги отходят из пазух листьев и растут отдельно от главного стебля.
+    for (const sucker of (p.suckers||[])){
+      if(sucker.removed) continue;
+      const base={x:p.x,y:nodeYw(C,sucker.i),z:p.z};
+      const tip={x:p.x+Math.cos(sucker.az)*sucker.length,y:base.y+sucker.length*0.68,z:p.z+Math.sin(sucker.az)*sucker.length};
+      items.push({z:depthOf(tip),draw(){
+        line3(base,tip,isSel?'#c8ea70':'#829b4e',2.1);
+        for(let li=0;li<sucker.leaves;li++){
+          const f=(li+1)/(sucker.leaves+1);
+          const mid={x:base.x+(tip.x-base.x)*f,y:base.y+(tip.y-base.y)*f,z:base.z+(tip.z-base.z)*f};
+          const side=(li%2?1:-1)*0.018;
+          dot3({x:mid.x+Math.cos(sucker.az+Math.PI/2)*side,y:mid.y+0.012,z:mid.z+Math.sin(sucker.az+Math.PI/2)*side},0.009,'#8ebc55');
+        }
+      }});
+    }
 
     // листья
     for (const lf of p.leaves){
@@ -6846,10 +6912,29 @@ function renderClimateControls(){
     btn.classList.toggle('good',on);
     btn.setAttribute('aria-pressed',String(on));
     if(!btn.dataset.bound){
-      btn.onclick=()=>{ world.ctrl[key]=!world.ctrl[key]; renderClimateControls(); saveNow(true); };
+      btn.onclick=()=>{
+        const next=!world.ctrl[key];
+        if(next && key==='ventManualOn' && !world.power){toast('Проветривание недоступно: нет электропитания');return;}
+        if(next && key==='ventManualOn' && !world.equip.fan.ok){toast('Проветривание недоступно: привод форточек неисправен');return;}
+        if(next && key==='heatManualOn' && !world.equip.heater.ok){toast('Отопление недоступно: котёл неисправен');return;}
+        if(next && key==='heatManualOn' && !world.power && !world.has.ups){toast('Отопление недоступно: нет электропитания');return;}
+        world.ctrl[key]=next;
+        renderClimateControls(); renderAll(); saveNow(true);
+      };
       btn.dataset.bound='1';
     }
   });
+  const ventStatus=$('ghVentStatus'), heatStatus=$('ghHeatStatus');
+  if(ventStatus){
+    const v=clamp(world.act&&world.act.vent||0,0,1);
+    ventStatus.textContent=!world.power?'Нет питания':!world.equip.fan.ok?'Привод неисправен':
+      world.ctrl.ventManualOn?'Форточки '+(v>0.96?'открыты':v>0.04?'открываются · '+Math.round(v*100)+'%':'открываются · 0%'):
+      (v>0.04?'Закрываются · '+Math.round(v*100)+'%':'Форточки закрыты');
+  }
+  if(heatStatus){
+    heatStatus.textContent=!world.equip.heater.ok?'Котёл неисправен':
+      (!world.power&&!world.has.ups?'Нет питания':world.ctrl.heatManualOn?'Отопление включено':'Отопление выключено');
+  }
   const co2=$('ghCo2'), co2Hint=$('ghCo2Hint'), co2Control=$('ghCo2Control');
   const co2Label=document.querySelector('label[for="ghCo2"]');
   if(co2Label) co2Label.dataset.tip=world.has.co2
@@ -8379,8 +8464,13 @@ $('btnHarvest').onclick = ()=>{
 };
 $('btnPrune').onclick = ()=>{
   const n = pruneLower(world, 2);
-  toast(n? `Обрезано ${n} листьев` : 'Нечего обрезать');
-  renderAll();
+  toast(n? `Обрезано ${n} нижних листьев` : 'Нечего обрезать');
+  renderAll(); saveNow(true);
+};
+$('btnPruneSuckers').onclick = ()=>{
+  const n = pruneSuckers(world);
+  toast(n? `Удалено ${n} пасынков` : (world.crop==='tomato'||world.crop==='cherry'?'Пасынков для удаления нет':'Пасынкование для этой культуры не требуется'));
+  renderAll(); saveNow(true);
 };
 $('btnLampQuick').onclick = ()=>{
   const r = toggleLamp(world);
@@ -8414,6 +8504,13 @@ function syncLightButtons(){
   }
   const s = $('btnShadeQuick');
   if (s) s.classList.toggle('good', !!world.ctrl.shadeOn);
+  const ps=$('btnPruneSuckers');
+  if(ps){
+    const supported=world.crop==='tomato'||world.crop==='cherry';
+    ps.disabled=!supported;
+    ps.title=supported?'Удалить все выросшие пасынки томатов':'Пасынкование для этой культуры не применяется';
+    ps.setAttribute('aria-label',ps.title);
+  }
   const wb = $('btnWaterQuick');
   if (wb){
     const m = Math.round(world.meas && world.meas.moist!==undefined ? world.meas.moist : world.moist || 0);
