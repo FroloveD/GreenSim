@@ -1401,6 +1401,11 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   /* Пустая область шапки не должна перехватывать клики по сцене и панели управления. */
   #top{pointer-events:none}
   #top>*{pointer-events:auto}
+  #dock .data-panel-picker{display:flex;flex-direction:column;gap:4px;width:100%;margin:0}
+  #dock .data-panel-picker>span{font-size:10px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+  #dock select{width:100%;min-width:0;min-height:38px;padding:7px 30px 7px 9px;
+    border:2px solid var(--ink);border-radius:4px;background:#2b2116;color:var(--txt);
+    font:inherit;font-size:12px;font-weight:800}
   #mobileNav,#mobileActionSheet{display:none}
   @media(max-width:720px){
     :root{--mobile-nav-h:58px}
