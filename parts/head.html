@@ -1013,22 +1013,22 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
   #center>.controlDock.is-dragging{user-select:none;opacity:.94}
 
 
-  /* Мобильная игровая шапка: две компактные строки вместо переноса метрик и скоростей на отдельные ряды. */
+  /* Мобильная игровая шапка: вкладки в один ряд, показатели и скорости — компактно ниже. */
   @media(max-width:720px){
-    :root{--topH:112px}
+    :root{--topH:94px}
     #top{
-      display:grid!important;grid-template-columns:minmax(0,auto) minmax(0,1fr);
-      grid-template-areas:"tabs metrics";align-items:center;column-gap:7px;row-gap:0;
+      display:grid!important;grid-template-columns:minmax(0,1fr);
+      grid-template-areas:"tabs" "metrics";align-items:center;row-gap:4px;
       height:auto;min-height:0;max-height:calc(100dvh - 72px);
       padding:6px 7px!important;overflow:hidden!important;
     }
     #top>.brand{display:none!important}
-    #top>.tabs{grid-area:tabs;display:flex;flex-direction:column;align-items:stretch;gap:3px;margin:0;min-width:0}
-    #top .tabs button{min-width:78px;padding:5px 6px;font-size:9px;line-height:1.15;text-align:left}
+    #top>.tabs{grid-area:tabs;display:flex;flex-direction:row;align-items:stretch;gap:4px;margin:0;min-width:0;width:100%}
+    #top .tabs button{flex:1 1 0;min-width:0;padding:6px 4px;font-size:9px;line-height:1.1;text-align:center;white-space:nowrap}
     #top>.metrics{
-      grid-area:metrics;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));
-      grid-template-areas:"day date" "money climate" "speeds speeds";
-      align-items:center;justify-content:stretch;gap:4px 7px;width:100%;min-width:0;
+      grid-area:metrics;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));
+      grid-template-areas:"day date money climate" "speeds speeds speeds speeds";
+      align-items:center;justify-content:stretch;gap:4px 6px;width:100%;min-width:0;
       margin:0!important;flex:none!important;
     }
     #top .metric{min-width:0;overflow:hidden}
@@ -1042,11 +1042,11 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     #top>.metrics>.speeds{
       grid-area:speeds;display:flex!important;flex-wrap:nowrap!important;
       width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;
-      justify-content:flex-start;gap:3px;padding:2px 0 3px;
+      justify-content:flex-start;gap:3px;padding:1px 0 2px;
       overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x;
     }
     #top>.metrics>.speeds::-webkit-scrollbar{display:none}
-    #top .speeds button{flex:0 0 auto;min-width:29px;min-height:28px;padding:4px 5px;font-size:9px}
+    #top .speeds button{flex:0 0 auto;min-width:29px;min-height:26px;padding:3px 5px;font-size:9px}
     #top .speeds #btnPred,#top .speeds #btnSave,#top .speeds #btnSoundSettings{display:none!important}
     #top .speeds #btnSoundToggle,#top .speeds #btnHelp{display:block!important}
     #dashGrid{top:calc(var(--topH) + 8px + env(safe-area-inset-top))!important}
