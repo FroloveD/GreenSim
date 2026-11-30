@@ -2,7 +2,11 @@
    Задача одна: игра открывается без сети. index.html обновляем по сети
    (network-first), чтобы свежая сборка приходила сразу, а офлайн оставался
    последний удачный вариант. Всё остальное — stale-while-revalidate.        */
-const CACHE = 'greensim-v1';
+// Кэш свой у каждого слота публикации: /dev/, /agent/ и /test/ живут на одном
+// origin, и с общим именем один слот мог бы подсунуть файлы другого. Имя
+// собирается из пути сервис-воркера: /GreenSim/dev/sw.js -> greensim-v1-GreenSim-dev.
+const SLOT = new URL('./', self.location).pathname.replace(/\/+$/, '').replace(/\//g, '-').replace(/^-/, '');
+const CACHE = 'greensim-v1-' + (SLOT || 'root');
 const CORE = ['./', './index.html', './manifest.webmanifest',
               './icons/icon-192.png', './icons/icon-512.png'];
 

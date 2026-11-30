@@ -1,5 +1,11 @@
 name: Deploy to GitHub Pages
-# публикуем с ветки dev — так решил хозяин проекта (см. docs/checks.md)
+# Публикуем три версии рядом, каждая в своей папке:
+#   /dev/   — эта ветка (основная линия, раунды 25+)
+#   /agent/ — ветка agent/greensim-p0-stabilization, прежняя рабочая
+#   /test/  — ветка test/pwa-mode-menu-scroll-2026-11-28, тестовая
+# В корне — страница со ссылками, чтобы адреса не терялись при смене линии.
+# Сборка dev обязательна: если наш index.html разошёлся с parts/*, публикации нет.
+# Чужие ветки собираются «мягко»: их падение не мешает выложить /dev/.
 
 on:
   push:
@@ -18,14 +24,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 1. СБОРКА: проверяем, что index.html собран из parts/* и не пустой
+  # 1. СБОРКА: dev проверяем строго, остальные слоты — по возможности
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout dev
+        uses: actions/checkout@v7
+        with:
+          path: source/dev
 
-      - name: Проверка сборки (index.html соответствует parts/*)
+      - name: Проверка сборки dev (index.html соответствует parts/*)
         run: |
+          cd source/dev
           test -s index.html
           echo "index.html: $(wc -c < index.html) байт"
           bash build.sh
@@ -36,14 +46,86 @@ jobs:
           fi
           echo "сборка синхронна с parts/*"
 
+      - name: Checkout agent (необязательно)
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: agent/greensim-p0-stabilization
+          path: source/agent
+
+      - name: Checkout test (необязательно)
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: test/pwa-mode-menu-scroll-2026-11-28
+          path: source/test
+
+      - name: "Собрать сайт: /dev/, /agent/, /test/"
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # основная версия — как есть; её сборку уже проверили выше
+          rsync -a --exclude='.git' --exclude='.github' --exclude='node_modules' source/dev/ dist/dev/
+          # прежние слоты: собираем мягко, старые проверки из тех ветвей не гоняем
+          for v in agent test; do
+            if [ ! -d "source/$v" ]; then
+              echo "::warning::ветка для слота $v недоступна — слот пропущен"
+              continue
+            fi
+            ( cd "source/$v" && bash build.sh >/dev/null 2>&1 ) \
+              || echo "::warning::сборка $v не прошла, публикуем как есть"
+            mkdir -p "dist/$v"
+            rsync -a --exclude='.git' --exclude='.github' --exclude='node_modules' "source/$v/" "dist/$v/"
+          done
+
+      - name: Главная страница со ссылками на версии
+        run: |
+          set -euo pipefail
+          row() {   # $1 — папка, $2 — заголовок, $3 — подпись, $4 — current|plain
+            if [ -d "dist/$1" ]; then
+              echo "            <a class=\"$4\" href=\"./$1/\">$2<small>$3</small></a>" >> dist/index.part
+            fi
+          }
+          rm -f dist/index.part
+          row dev   "Основная версия (dev)"   "раунды 25–27: архив писем, магазин по сложности, уставка CO₂" current
+          row agent "Прежняя рабочая (agent)" "ветка agent/greensim-p0-stabilization" plain
+          row test  "Тестовая (test)"         "ветка test/pwa-mode-menu-scroll-2026-11-28" plain
+          {
+            cat <<'HTML'
+          <!doctype html>
+          <html lang="ru">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta name="theme-color" content="#151009">
+            <title>GreenSim — версии</title>
+            <style>
+              *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#151009;color:#f8ecd6;font:16px/1.5 system-ui,sans-serif}
+              main{width:min(620px,calc(100% - 32px));padding:28px;background:#241b11;border:2px solid #0a0806;box-shadow:6px 6px #0a0806}
+              h1{margin:0 0 8px;color:#ffc21a}p{color:#c2a67e;margin:0 0 4px}
+              a{display:block;margin-top:12px;padding:14px;background:#342719;color:#ffc21a;text-decoration:none;border:1px solid #80602e}
+              a:hover{background:#46351f}a small{display:block;color:#c2a67e;font-size:12px;margin-top:4px}
+              a.current{border-color:#ffc21a;background:#3d2c17}
+            </style>
+          </head>
+          <body><main><h1>GreenSim</h1><p>Выберите версию симулятора:</p>
+          HTML
+            cat dist/index.part
+            cat <<'HTML'
+          </main></body>
+          </html>
+          HTML
+          } > dist/index.html
+          rm -f dist/index.part
+          echo "слоты: $(ls -d dist/*/ | tr '\n' ' ')"
+
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: .
+          path: dist
 
   # 2. ПУБЛИКАЦИЯ: отдельная job — артефакт к этому моменту уже проиндексирован
-  #    (в одной job'е deploy-pages иногда не видит свежий артефакт, см. actions/deploy-pages#451)
   deploy:
     needs: build
     runs-on: ubuntu-latest
