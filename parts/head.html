@@ -1471,6 +1471,10 @@ body.menu-open #top, body.menu-open .page, body.menu-open #tutor {display:none!i
     }
     #dashGrid .col .panel.sel{display:block!important;flex:0 0 auto!important;
       min-height:0!important;max-height:none!important;height:auto!important;overflow:visible!important}
+    /* В режиме «Данные» показываем строго одну выбранную информационную плашку,
+       независимо от того, в какой колонке дашборда она находится. */
+    body.on-gh.sheet-open #dashGrid .panel[data-p]{display:none!important}
+    body.on-gh.sheet-open #dashGrid .panel[data-p].sel{display:block!important}
     #dashGrid .col .panel.sel .panel-body{display:block!important;max-height:none!important;overflow:visible!important}
     #dashGrid .col.left #alerts,#dashGrid .col.left #diagnosis{max-height:none!important;overflow:visible!important}
     #mobileActionSheet{
