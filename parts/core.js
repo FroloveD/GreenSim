@@ -115,29 +115,29 @@ const DIFFICULTY = {
 const PROFILES = {
   hobby: {
     id:'hobby', name:'Хобби', start:1000, area:20, startDoy:91, priceF:1.8,
-    fixedDay:14, heatPerM2:0.12, uaPerM2:3.4, volPerM2:2.6, capPerM2:9.0e3, lampPerM2:45,
+    fixedDay:14, heatPerM2:0.12, uaPerM2:3.4, volPerM2:2.6, capPerM2:54.0e3, lampPerM2:45,
     co2PerM2:6, labor:1.0, upgF:0.30, loanMax:0, note:'20 м², небольшая комнатная установка, прямые продажи по премиальной цене'
   },
   farm: {
     id:'farm', name:'Ферма', start:10000, area:400, startDoy:91, priceF:1.0,
-    fixedDay:45, heatPerM2:0.09, uaPerM2:2.9, volPerM2:2.9, capPerM2:1.05e4, lampPerM2:60,
+    fixedDay:45, heatPerM2:0.09, uaPerM2:2.9, volPerM2:2.9, capPerM2:63.0e3, lampPerM2:60,
     co2PerM2:10, labor:1.0, upgF:1.0, loanMax:20000, note:'400 м², оптовый рынок, полный климат-контроль'
   },
   balcony: {
     id:'balcony', name:'Балкон', start:100, area:4, startDoy:91, priceF:6.5,
-    fixedDay:0.3, heatPerM2:0.02, uaPerM2:9.0, volPerM2:2.4, capPerM2:2.0e3, lampPerM2:120,
+    fixedDay:0.3, heatPerM2:0.02, uaPerM2:9.0, volPerM2:2.4, capPerM2:12.0e3, lampPerM2:120,
     co2PerM2:0, labor:1.0, upgF:0.35, loanMax:300, riskF:0.35, tauF:0.72,
     note:'4 м² на балконе: два горшка, лампа и упорство'
   },
   room: {
     id:'room', name:'Комната', start:450, area:20, startDoy:91, priceF:4.0,
-    fixedDay:2.5, heatPerM2:0.05, uaPerM2:5.0, volPerM2:2.6, capPerM2:5.0e3, lampPerM2:90,
+    fixedDay:2.5, heatPerM2:0.05, uaPerM2:5.0, volPerM2:2.6, capPerM2:30.0e3, lampPerM2:90,
     co2PerM2:2, labor:1.0, upgF:0.6, loanMax:500, riskF:0.55, tauF:0.55,
     note:'20 м²: стеллажи, LED и вытяжка'
   },
   agro: {
     id:'agro', name:'Агрокомплекс', start:100000, area:1500, startDoy:91, priceF:0.72,
-    fixedDay:150, heatPerM2:0.07, uaPerM2:2.2, volPerM2:3.1, capPerM2:1.2e4, lampPerM2:70,
+    fixedDay:150, heatPerM2:0.07, uaPerM2:2.2, volPerM2:3.1, capPerM2:72.0e3, lampPerM2:70,
     co2PerM2:9, labor:0.9, upgF:3.2, loanMax:120000, note:'1 500 м², контракты, тонкая маржа в объёме'
   }
 };
@@ -322,6 +322,8 @@ function netTick(w){
    ограничений нет, но подпись «зачем» остаётся: она полезна и там.        */
 const GEAR = {
   thermo:     {ch:0, why:'Недорогой комнатный прибор показывает температуру и влажность независимо от игровых датчиков.'},
+  mechanicalTimer:{ch:0, why:'Простой механический таймер: одно ежедневное окно включения и выключения фитолампы. Дешёвый вариант для базового расписания.'},
+  electronicTimer:{ch:1, why:'Электронный таймер: до четырёх независимых интервалов досветки в сутки, а также расписания полива и CO₂.'},
   sticky:     {ch:0, why:'Небольшой набор ловушек помогает заметить вредителей на ранней стадии, не покупая большой комплект.'},
   ledStrip:   {ch:0, why:'В пасмурный день растение не набирает сахар. Лента добавляет 60 µmol прямо на грядку; включается вручную в «Параметрах», будильник напомнит.'},
   windowFilm: {ch:0, why:'Зимой балкон теряет тепло через рамы быстрее, чем растение успевает расти. Плёнка в два слоя срезает потери почти на треть и стоит копейки.'},
@@ -1153,7 +1155,7 @@ function climateSub(w, dtH, C){
   // --- температура: релаксация к равновесию (устойчива при любом шаге) ---
   const Q = solarGain + heatIn + lampHeat - latent;
   const Teq = out.temp + Q/Math.max(1, ua);
-  const tauT = E.cap/Math.max(1,(ua+60));
+  const tauT = E.cap/Math.max(1,ua);
   w.temp = clamp(Teq + (w.temp-Teq)*Math.exp(-sec/tauT), -8, 50);
 
   // --- суточные экстремумы ---
@@ -1983,7 +1985,7 @@ function makeWorld(opts){
     has: { led:false, lampBase:true, screen:false, shade:false,
            windowFilm:false, heatBoost:false, strip2:false,
            co2: opts.campaign ? false : (P.id!=='balcony' && P.id!=='room'),
-           dosing:false, secondSensor:false, autoTimer:false, climatePC:false,
+           dosing:false, secondSensor:false, autoTimer:false, mechanicalTimer:false, electronicTimer:false, climatePC:false,
            service:false, insurance:false, weatherSrv:false, biocontrol:false },
     upg: { ledBoost:false, reliability:false, laborF:1, autoBuy:false, worker:false },
     // гарантия: since — день установки (для стартового оборудования — 1-й день),
@@ -2081,8 +2083,9 @@ function autoAllowed(w, id){
   const k = autoKey(id);
   if (!k || !w) return false;
   if (autoChapter(w) < k.ch) return false;
-  if (!w.has.autoTimer) return false;
-  if (id === 'lamp')  return hasLight(w);
+  const electronic = !!(w.has.electronicTimer || w.has.autoTimer); // autoTimer — совместимость со старыми сохранениями
+  if (id === 'lamp')  return hasLight(w) && (electronic || !!w.has.mechanicalTimer);
+  if (!electronic) return false;
   if (id === 'water') return w.sys === 'soil' || w.sys === 'coco';   // в гидропонике раствор и так циркулирует
   if (id === 'co2')   return !!w.has.co2;
   if (id === 'full')  return !!w.has.climatePC;                       // нужен климат-контроллер
@@ -2092,8 +2095,10 @@ function autoWhy(w, id){
   const k = autoKey(id);
   if (!k) return 'нет такого таймера';
   if (autoChapter(w) < k.ch) return 'откроется в главе ' + (k.ch+1);
-  if (!w.has.autoTimer) return 'сначала дойдите до главы «Комната» и купите контроллер таймеров в магазине';
-  if (id === 'lamp'  && !hasLight(w)) return 'сначала купите лампу';
+  const electronic = !!(w.has.electronicTimer || w.has.autoTimer); // старый контроллер считается электронным
+  if (id === 'lamp' && !hasLight(w)) return 'сначала купите лампу';
+  if (id === 'lamp' && !electronic && !w.has.mechanicalTimer) return 'купите механический таймер (одно окно) или электронный (до четырёх окон)';
+  if (id !== 'lamp' && !electronic) return 'для расписаний полива и CO₂ нужен электронный таймер из магазина';
   if (id === 'water' && !(w.sys==='soil'||w.sys==='coco')) return 'в этой системе раствор и так в обороте';
   if (id === 'co2'   && !w.has.co2) return 'нужен клапан CO₂';
   if (id === 'full'  && !w.has.climatePC) return 'нужен климат-контроллер (магазин)';
@@ -2106,7 +2111,7 @@ function inWindow(h, from, to){
 }
 function autoDefaults(){
   return {
-    lamp:  {on:false, from:6,  to:22},
+    lamp:  {on:false, from:6,  to:22, windows:[{from:6,to:22}]},
     water: {on:false, from:7,  to:21, target:55},
     co2:   {on:false, from:6,  to:21},
     full:  {on:false}
@@ -2131,8 +2136,39 @@ function setAutoTime(w, id, field, value){
   const v = +value;
   if (!isFinite(v)) return {ok:false, msg:'Нужно число'};
   if (field === 'target') A.target = clamp(Math.round(v), 20, 90);
-  else if (field === 'from' || field === 'to') A[field] = clamp(Math.round(v), 0, 24);
-  else return {ok:false, msg:'Неизвестное поле'};
+  else if (field === 'from' || field === 'to'){
+    A[field] = clamp(Math.round(v), 0, 24);
+    if (id === 'lamp'){
+      if (!Array.isArray(A.windows) || !A.windows.length) A.windows = [{from:6,to:22}];
+      A.windows[0][field] = A[field];
+    }
+  } else return {ok:false, msg:'Неизвестное поле'};
+  return {ok:true};
+}
+function setAutoWindow(w, id, index, field, value){
+  if (id !== 'lamp' || !w || !w.auto) return {ok:false, msg:'Нет такого расписания'};
+  const A = w.auto.lamp;
+  if (!Array.isArray(A.windows) || !A.windows.length) A.windows = [{from:A.from||6,to:A.to||22}];
+  const row = A.windows[index|0], v = +value;
+  if (!row || (field!=='from' && field!=='to') || !Number.isFinite(v)) return {ok:false, msg:'Некорректный интервал'};
+  row[field] = clamp(Math.round(v),0,24);
+  A.from = A.windows[0].from; A.to = A.windows[0].to;
+  return {ok:true};
+}
+function addAutoWindow(w, id){
+  if (id!=='lamp' || !w || !(w.has.electronicTimer || w.has.autoTimer)) return {ok:false,msg:'Нужен электронный таймер'};
+  const A=w.auto.lamp;
+  if (!Array.isArray(A.windows)) A.windows=[{from:A.from||6,to:A.to||22}];
+  if (A.windows.length>=4) return {ok:false,msg:'Электронный таймер поддерживает до четырёх интервалов'};
+  const from=(A.windows[A.windows.length-1].to|0)%24;
+  A.windows.push({from,to:(from+2)%24});
+  return {ok:true};
+}
+function removeAutoWindow(w, id, index){
+  if (id!=='lamp' || !w || !w.auto || !Array.isArray(w.auto.lamp.windows)) return {ok:false,msg:'Нет такого интервала'};
+  const rows=w.auto.lamp.windows;
+  if (rows.length<=1 || index<0 || index>=rows.length) return {ok:false,msg:'Должен остаться хотя бы один интервал'};
+  rows.splice(index,1); w.auto.lamp.from=rows[0].from; w.auto.lamp.to=rows[0].to;
   return {ok:true};
 }
 
@@ -2143,7 +2179,9 @@ function autoTick(w, dtH){
 
   // 1) свет по расписанию
   if (A.lamp.on && autoAllowed(w,'lamp')){
-    const want = inWindow(h, A.lamp.from, A.lamp.to);
+    const windows = Array.isArray(A.lamp.windows) && A.lamp.windows.length ? A.lamp.windows : [{from:A.lamp.from,to:A.lamp.to}];
+    const activeWindows = (w.has.electronicTimer || w.has.autoTimer) ? windows : windows.slice(0,1);
+    const want = activeWindows.some(x=>inWindow(h, x.from, x.to));
     if (want !== !!w.ctrl.lampEnabled){
       w.ctrl.lampEnabled = want;
       w.log.unshift({t:'Д'+w.day, m:'Таймер света: '+(want?'лампа включена':'лампа выключена'), k:''});
@@ -2380,9 +2418,12 @@ const SHOP_ITEMS = () => ([
     {id:'film', name:'Плёнка-экран (дешевле термоэкрана)', base:520,
      desc:'−32% теплопотерь ночью (термоэкран даёт −55%)',
      buy:w=>{ w.has.film = true; }},
-    {id:'autoTimer', noScale:true, name:'Контроллер таймеров', base:320,
-     desc:'открывает расписание досветки, полив по датчику и расписание CO₂; доступен после открытия главы «Комната»',
-     buy:w=>{ w.has.autoTimer = true; }},
+    {id:'mechanicalTimer', noScale:true, name:'Механический таймер', base:55,
+     desc:'одно ежедневное окно для фитолампы · простая настройка времени включения и выключения',
+     buy:w=>{ w.has.mechanicalTimer = true; }},
+    {id:'electronicTimer', noScale:true, name:'Электронный таймер с расписанием', base:260,
+     desc:'до 4 интервалов досветки в сутки · дополнительно открывает расписания полива и CO₂',
+     buy:w=>{ w.has.electronicTimer = true; w.has.autoTimer = true; }},
     {id:'climatePC', noScale:true, name:'Климат-контроллер с логами', base:690,
      desc:'точнее держит T и RH: меньше колебаний и стресса; нужен для полной автоматизации',
      buy:w=>{ w.has.climatePC = true; }}
@@ -2774,6 +2815,12 @@ function deserializeWorld(text){
   // миграция: таймеров не было — старым сохранениям ставим «всё выключено»
   if (!w.auto || typeof w.auto !== 'object') w.auto = autoDefaults();
   else { const d = autoDefaults(); for (const k in d) if (!w.auto[k]) w.auto[k] = d[k]; }
+  if (w.auto.lamp && (!Array.isArray(w.auto.lamp.windows) || !w.auto.lamp.windows.length))
+    w.auto.lamp.windows = [{from:w.auto.lamp.from===undefined?6:w.auto.lamp.from,to:w.auto.lamp.to===undefined?22:w.auto.lamp.to}];
+  if (w.has){
+    if (w.has.electronicTimer===undefined) w.has.electronicTimer=!!w.has.autoTimer;
+    if (w.has.mechanicalTimer===undefined) w.has.mechanicalTimer=false;
+  }
   if (w.co2Window === undefined) w.co2Window = true;
   const savedDifficulty = DIFFICULTY[w.diffId] || DIFFICULTY.normal;
   if (!DIFFICULTY[w.diffId]) w.diffId = savedDifficulty.id;
