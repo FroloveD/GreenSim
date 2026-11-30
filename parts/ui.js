@@ -700,7 +700,7 @@ function setPage(p){
   if (p==='settings') tutorFlags.settings=true;
   if (p==='shop') tutorFlags.shop=true;
   if (p==='greenhouse') tutorFlags.greenhouse=true;
-  if (p!=='greenhouse' && typeof closeSheet==='function') closeSheet();
+  if (typeof closeSheet==='function') closeSheet();
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on', b.dataset.tab===p));
   document.querySelectorAll('.page').forEach(e=>e.classList.remove('on'));
   $('page-'+p).classList.add('on');
@@ -815,6 +815,7 @@ function buildDock(){
   dock.innerHTML = tabs.map(t=>`<button data-sheet="${t.k}" class="${sheetTab===t.k?'on':''}">${t.t}</button>`).join('');
   dock.querySelectorAll('button').forEach(b=>b.onclick=()=>toggleSheet(b.dataset.sheet));
   applySheet();
+  if(typeof syncMobileNav==='function')syncMobileNav();
 }
 function toggleSheet(k){
   bodyCls('remove','mobile-actions-open');
@@ -823,6 +824,7 @@ function toggleSheet(k){
   buildDock();
   if (sheetTab) renderAll();
   if (sheetTab) toast('Панель «'+((SHEET_TABS[layoutKind()].find(t=>t.k===sheetTab)||{}).t||'')+'» открыта — нажмите ещё раз, чтобы скрыть');
+  if(typeof syncMobileNav==='function')syncMobileNav();
 }
 function closeSheet(){
   sheetTab = null;
@@ -831,6 +833,7 @@ function closeSheet(){
   bodyCls('remove','sheet-open');
   document.querySelectorAll('#dashGrid .panel').forEach(p=>p.classList.remove('sel'));
   const dock = $('dock'); if (dock) dock.innerHTML='';
+  if(typeof syncMobileNav==='function')syncMobileNav();
 }
 let _layT = 0;
 window.addEventListener('resize', ()=>{
