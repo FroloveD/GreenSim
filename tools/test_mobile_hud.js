@@ -53,13 +53,18 @@ const ok=(c,m,d)=>{if(!c)fails++;console.log((c?'✅ ':'❌ ')+m+(d!==undefined?
     tabs:document.querySelectorAll('#dock button').length,
     selected:[...document.querySelectorAll('#dashGrid .panel.sel')].map(x=>x.dataset.p)}));
   ok(panels.open&&panels.actionClosed&&panels.navVisible,'панели данных открываются отдельно от действий');
-  ok(panels.tabs===4,'панели данных сгруппированы в четыре раздела',panels.tabs+' раздела');
-  ok(panels.selected.length>0,'при открытии выбран раздел обзора',panels.selected.join(', '));
-  await page.locator('#dock [data-sheet="resources"]').click();
-  const resources=await page.evaluate(()=>({active:document.querySelector('#dock button.on')?.dataset.sheet,
-    selected:[...document.querySelectorAll('#dashGrid .panel.sel')].map(x=>x.dataset.p)}));
-  ok(resources.active==='resources'&&resources.selected.some(x=>['stock','tanks','contracts','net'].includes(x)),
-    'вторичная навигация переключает ресурсные панели',resources.selected.join(', '));
+  const picker=page.locator('#dataPanelSelect');
+  const optionCount=await picker.locator('option').count();
+  ok(optionCount>=8,'в выпадающем меню доступны отдельные информационные плашки',optionCount+' пунктов с учётом подсказки');
+  ok(panels.selected.length===1&&panels.selected[0]==='climate','при открытии отображается только одна плашка',panels.selected.join(', '));
+  await picker.selectOption('stock');
+  const resources=await page.evaluate(()=>({active:document.getElementById('dataPanelSelect')?.value,
+    selected:[...document.querySelectorAll('#dashGrid .panel.sel')].map(x=>x.dataset.p),
+    collapsed:document.querySelector('#dashGrid .panel.sel')?.classList.contains('is-collapsed'),
+    foldButtons:[...document.querySelectorAll('#dashGrid .panel.sel [data-panel-fold]')].every(b=>b.getAttribute('aria-expanded')==='true')}));
+  ok(resources.active==='stock'&&resources.selected.length===1&&resources.selected[0]==='stock',
+    'выпадающий список переключает ровно одну выбранную плашку',resources.selected.join(', '));
+  ok(!resources.collapsed&&resources.foldButtons,'выбранная плашка полностью раскрыта');
   await page.locator('#mobileNav [data-mobile-nav="shop"]').click();
   const shop=await page.evaluate(()=>({page:document.getElementById('page-shop').classList.contains('on'),
     nav:document.querySelector('#mobileNav button.on')?.dataset.mobileNav,
