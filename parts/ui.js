@@ -975,10 +975,29 @@ function renderClimateControls(){
     btn.classList.toggle('good',on);
     btn.setAttribute('aria-pressed',String(on));
     if(!btn.dataset.bound){
-      btn.onclick=()=>{ world.ctrl[key]=!world.ctrl[key]; renderClimateControls(); saveNow(true); };
+      btn.onclick=()=>{
+        const next=!world.ctrl[key];
+        if(next && key==='ventManualOn' && !world.power){toast('Проветривание недоступно: нет электропитания');return;}
+        if(next && key==='ventManualOn' && !world.equip.fan.ok){toast('Проветривание недоступно: привод форточек неисправен');return;}
+        if(next && key==='heatManualOn' && !world.equip.heater.ok){toast('Отопление недоступно: котёл неисправен');return;}
+        if(next && key==='heatManualOn' && !world.power && !world.has.ups){toast('Отопление недоступно: нет электропитания');return;}
+        world.ctrl[key]=next;
+        renderClimateControls(); renderAll(); saveNow(true);
+      };
       btn.dataset.bound='1';
     }
   });
+  const ventStatus=$('ghVentStatus'), heatStatus=$('ghHeatStatus');
+  if(ventStatus){
+    const v=clamp(world.act&&world.act.vent||0,0,1);
+    ventStatus.textContent=!world.power?'Нет питания':!world.equip.fan.ok?'Привод неисправен':
+      world.ctrl.ventManualOn?'Форточки '+(v>0.96?'открыты':v>0.04?'открываются · '+Math.round(v*100)+'%':'открываются · 0%'):
+      (v>0.04?'Закрываются · '+Math.round(v*100)+'%':'Форточки закрыты');
+  }
+  if(heatStatus){
+    heatStatus.textContent=!world.equip.heater.ok?'Котёл неисправен':
+      (!world.power&&!world.has.ups?'Нет питания':world.ctrl.heatManualOn?'Отопление включено':'Отопление выключено');
+  }
   const co2=$('ghCo2'), co2Hint=$('ghCo2Hint'), co2Control=$('ghCo2Control');
   const co2Label=document.querySelector('label[for="ghCo2"]');
   if(co2Label) co2Label.dataset.tip=world.has.co2
@@ -2508,8 +2527,13 @@ $('btnHarvest').onclick = ()=>{
 };
 $('btnPrune').onclick = ()=>{
   const n = pruneLower(world, 2);
-  toast(n? `Обрезано ${n} листьев` : 'Нечего обрезать');
-  renderAll();
+  toast(n? `Обрезано ${n} нижних листьев` : 'Нечего обрезать');
+  renderAll(); saveNow(true);
+};
+$('btnPruneSuckers').onclick = ()=>{
+  const n = pruneSuckers(world);
+  toast(n? `Удалено ${n} пасынков` : (world.crop==='tomato'||world.crop==='cherry'?'Пасынков для удаления нет':'Пасынкование для этой культуры не требуется'));
+  renderAll(); saveNow(true);
 };
 $('btnLampQuick').onclick = ()=>{
   const r = toggleLamp(world);
@@ -2543,6 +2567,13 @@ function syncLightButtons(){
   }
   const s = $('btnShadeQuick');
   if (s) s.classList.toggle('good', !!world.ctrl.shadeOn);
+  const ps=$('btnPruneSuckers');
+  if(ps){
+    const supported=world.crop==='tomato'||world.crop==='cherry';
+    ps.disabled=!supported;
+    ps.title=supported?'Удалить все выросшие пасынки томатов':'Пасынкование для этой культуры не применяется';
+    ps.setAttribute('aria-label',ps.title);
+  }
   const wb = $('btnWaterQuick');
   if (wb){
     const m = Math.round(world.meas && world.meas.moist!==undefined ? world.meas.moist : world.moist || 0);
