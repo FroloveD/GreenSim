@@ -1477,7 +1477,9 @@ function renderLog(){
 
 /* ---------------- магазин ---------------- */
 const OWNED = {
-  thermo:w=>w.has.alarm, sticky:w=>w.has.sticky, circFan:w=>w.has.circFan, autoTimer:w=>w.has.autoTimer,
+  thermo:w=>w.has.alarm, sticky:w=>w.has.sticky, circFan:w=>w.has.circFan,
+  mechanicalTimer:w=>!!(w.has.mechanicalTimer||w.has.electronicTimer||w.has.autoTimer),
+  electronicTimer:w=>!!(w.has.electronicTimer||w.has.autoTimer),
   handDose:w=>w.has.handDose, ledStrip:w=>w.has.ledStrip, humid:w=>w.has.humid,
   ups:w=>w.has.ups, film:w=>w.has.film, climatePC:w=>w.has.climatePC,
   led:w=>w.has.led, ledBoost:w=>w.upg.ledBoost, screen:w=>w.has.screen, shade:w=>w.has.shade,
@@ -1708,13 +1710,20 @@ function renderSettings(){
             ${nowText ? `<div class="hint" style="color:var(--acc)">${nowText}</div>` : ''}
           </label>
           <button class="btn ${a.on?'good':''}" data-auto="${k.id}" ${ok?'':'disabled'}>${a.on?'вкл':'выкл'}</button></div>
-          ${(a.on && ok && k.id!=='full') ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-2px 0 8px">
+          ${(a.on && ok && k.id==='lamp') ? `<div style="display:grid;gap:6px;margin:-2px 0 8px">
+            ${(a.windows||[{from:a.from,to:a.to}]).map((x,i)=>`<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+              <span class="hint">${i+1}.</span><span class="hint">с</span><input type="number" min="0" max="24" step="1" value="${x.from}" data-autowindow="${i}.from" style="width:62px">
+              <span class="hint">до</span><input type="number" min="0" max="24" step="1" value="${x.to}" data-autowindow="${i}.to" style="width:62px">
+              ${(a.windows||[]).length>1?`<button class="btn" type="button" data-window-remove="${i}" aria-label="Удалить интервал">−</button>`:''}
+            </div>`).join('')}
+            ${(world.has.electronicTimer||world.has.autoTimer) && (a.windows||[]).length<4 ? `<button class="btn" type="button" data-window-add>+ Добавить интервал</button>` : ''}
+          </div>` : (a.on && ok && k.id!=='full' ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-2px 0 8px">
             <span class="hint">с</span><input type="number" min="0" max="24" step="1" value="${a.from}" data-autonum="${k.id}.from" style="width:62px">
             <span class="hint">до</span><input type="number" min="0" max="24" step="1" value="${a.to}" data-autonum="${k.id}.to" style="width:62px">
             ${k.id==='water' ? `<span class="hint">цель влаги</span><input type="number" min="20" max="90" step="1" value="${a.target||55}" data-autonum="${k.id}.target" style="width:62px"><span class="hint">%</span>` : ''}
-          </div>` : ''}`;
+          </div>` : '')}`;
       }).join('')}
-      <div class="hint">В кампании автоматизация открывается по главам и требует покупки контроллера таймеров. Полная автоматизация дополнительно требует климат-контроллер. Без нужного оборудования переключатели заблокированы; ручное управление остаётся доступным.</div>
+      <div class="hint">Механический таймер даёт одно окно досветки. Электронный — до четырёх окон и расписания полива/CO₂; полная автоматизация дополнительно требует климат-контроллер. В кампании оборудование открывается по главам. Ручное управление остаётся доступным.</div>
     </div>
     <div class="card">
       <div class="h"><b>Питание (fertigation)</b></div>
@@ -1931,6 +1940,21 @@ function renderSettings(){
       setAutoTime(world, id, field, inp.value);
       renderSettings(); renderAll(); saveNow(true);
     };
+  });
+  document.querySelectorAll('[data-autowindow]').forEach(inp=>{
+    inp.onchange = ()=>{
+      const [index, field] = inp.dataset.autowindow.split('.');
+      setAutoWindow(world, 'lamp', +index, field, inp.value);
+      renderSettings(); renderAll(); saveNow(true);
+    };
+  });
+  document.querySelectorAll('[data-window-add]').forEach(btn=>btn.onclick=()=>{
+    const r=addAutoWindow(world,'lamp'); toast(r.msg||'Интервал добавлен');
+    renderSettings(); renderAll(); saveNow(true);
+  });
+  document.querySelectorAll('[data-window-remove]').forEach(btn=>btn.onclick=()=>{
+    const r=removeAutoWindow(world,'lamp',+btn.dataset.windowRemove);
+    if(!r.ok) toast(r.msg); renderSettings(); renderAll(); saveNow(true);
   });
   $('btnCamInv').onclick = ()=>{
     setCamInvertY(!camInvertY);
@@ -3132,6 +3156,9 @@ window.VG = {
   mail:()=>world.mail, answer:(id,i)=>answerMail(world,id,i),
   prune:(n)=>pruneLower(world, n||2),
   buy:(id)=>buyItem(world, id),
+  setAutoWindow:(i,field,value)=>setAutoWindow(world,'lamp',i,field,value),
+  addAutoWindow:()=>addAutoWindow(world,'lamp'),
+  removeAutoWindow:(i)=>removeAutoWindow(world,'lamp',i),
   contract:(i)=>signContract(world, i),
   predict:(days)=>{ startPred(days||7); while(!fc.finished) stepPred(); return forecastSummary(fc); },
   render: renderAll,
