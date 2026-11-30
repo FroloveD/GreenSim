@@ -732,7 +732,7 @@ function setMobileNav(action){
     if(page!=='greenhouse')setPage('greenhouse');
     bodyCls('remove','mobile-actions-open');
     bodyCls('remove','mobile-camera-open');
-    if(sheetTab)closeSheet();else toggleSheet('overview');
+    if(sheetTab)closeSheet();else toggleSheet('climate');
     syncMobileNav();
   }
 }
