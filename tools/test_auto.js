@@ -52,6 +52,49 @@ const ok = (c, m, extra)=>{
   ok(!lamp.timerAfterManual && lamp.lampNow === false,
      'кнопка «Досветка» перебивает таймер и возвращает ручной режим', lamp.toast);
 
+  // ---------- 2b. два типа таймера и несколько окон ----------
+  const timerTypes = await page.evaluate(()=>{
+    const w=makeWorld({profile:'farm',crop:'tomato'});
+    w.has.mechanicalTimer=true; w.has.electronicTimer=false; w.has.autoTimer=false;
+    const mechanicalLamp=autoAllowed(w,'lamp'), mechanicalWater=autoAllowed(w,'water');
+    const noMulti=addAutoWindow(w,'lamp');
+    setAuto(w,'lamp',true);
+    w.auto.lamp.windows=[{from:6,to:8}]; w.hour=7; autoTick(w,0.25);
+    const firstOn=!!w.ctrl.lampEnabled;
+    w.hour=10; autoTick(w,0.25); const firstOff=!w.ctrl.lampEnabled;
+    w.has.electronicTimer=true; w.has.autoTimer=true;
+    const electronicWater=autoAllowed(w,'water');
+    const added=addAutoWindow(w,'lamp');
+    setAutoWindow(w,'lamp',1,'from',20); setAutoWindow(w,'lamp',1,'to',22);
+    w.hour=21; autoTick(w,0.25); const secondOn=!!w.ctrl.lampEnabled;
+    w.hour=12; autoTick(w,0.25); const gapOff=!w.ctrl.lampEnabled;
+    const extra=[addAutoWindow(w,'lamp'),addAutoWindow(w,'lamp')];
+    const maxBlocked=!addAutoWindow(w,'lamp').ok;
+    return {mechanicalLamp,mechanicalWater,noMulti:noMulti.ok,firstOn,firstOff,electronicWater,added:added.ok,secondOn,gapOff,count:w.auto.lamp.windows.length,maxBlocked};
+  });
+  ok(timerTypes.mechanicalLamp && !timerTypes.mechanicalWater,
+     'механический таймер управляет лампой, но не открывает полив');
+  ok(!timerTypes.noMulti && timerTypes.firstOn && timerTypes.firstOff,
+     'механический таймер ограничен одним окном', JSON.stringify(timerTypes));
+  ok(timerTypes.electronicWater && timerTypes.added && timerTypes.secondOn && timerTypes.gapOff,
+     'электронный таймер открывает автоматику и несколько окон света');
+  ok(timerTypes.count===4 && timerTypes.maxBlocked, 'электронный таймер ограничен четырьмя окнами');
+
+  // ---------- 2c. проверка тепловой инерции ----------
+  const thermal = await page.evaluate(()=>{
+    const w=makeWorld({profile:'balcony',crop:'tomato'});
+    w.temp=20; w.rh=65; w.co2=520; w.out={temp:20,ppfd:0,rh:65};
+    w.light={meanLeaf:0,lampOn:true,stripOn:false};
+    w.ctrl.heatManualOn=false; w.ctrl.ventManualOn=false; w.ctrl.screenOn=false; w.ctrl.shadeOn=false;
+    w.has.shade=false; w.has.screen=false; w.has.film=false; w.has.windowFilm=false; w.has.humid=false;
+    w.power=true; w.auto=autoDefaults(); w.act={vent:0,heat:0};
+    const before=w.temp; climateTick(w,5/60,CROPS[w.crop]);
+    return {before,after:w.temp,delta:w.temp-before,cap:w.env.cap,lampKW:w.env.lampKW};
+  });
+  ok(thermal.delta>0.8 && thermal.delta<3.5,
+     'лампа нагревает помещение постепенно, а не почти мгновенно',
+     `за 5 минут +${thermal.delta.toFixed(2)} °C; теплоёмкость ${Math.round(thermal.cap)} Дж/К`);
+
   // ---------- 3. полив по датчику в окне ----------
   const waterR = await page.evaluate(()=>{
     const w = world;
@@ -153,6 +196,8 @@ const ok = (c, m, extra)=>{
 
   // ---------- 7. интерфейс: карточка таймеров ----------
   const ui = await page.evaluate(()=>{
+    world.has.electronicTimer=true; world.has.autoTimer=true;
+    world.auto.lamp.on=true;
     VG.page('settings'); renderSettings();
     const card = document.getElementById('autoCard');
     const txt = card ? card.textContent.replace(/\s+/g,' ') : '';
@@ -160,13 +205,16 @@ const ok = (c, m, extra)=>{
     const before = !!(world.auto.lamp && world.auto.lamp.on);
     if (btn) btn.click();
     const after = !!(world.auto.lamp && world.auto.lamp.on);
-    const inputs = card ? card.querySelectorAll('[data-autonum]').length : 0;
+    const inputs = card ? card.querySelectorAll('[data-autowindow]').length : 0;
+    const addBtn = card && card.querySelector('[data-window-add]');
+    if (addBtn) addBtn.click();
+    const windowsAfterAdd = world.auto.lamp.windows.length;
     if (btn) btn.click();               // вернуть как было
-    return { hasCard: !!card, txt, before, after, inputs };
+    return { hasCard: !!card, txt, before, after, inputs, windowsAfterAdd };
   });
   ok(ui.hasCard && /Таймеры и автоматизация/.test(ui.txt), 'в «Параметрах» есть карточка таймеров');
   ok(ui.before !== ui.after, 'переключатель в карточке работает', `${ui.before} → ${ui.after}`);
-  ok(ui.inputs > 0, 'окна расписания редактируются числами', ui.inputs + ' полей');
+  ok(ui.inputs >= 2 && ui.windowsAfterAdd===2, 'интервалы редактируются и добавляются из интерфейса', ui.inputs + ' полей · окон после добавления ' + ui.windowsAfterAdd);
 
   // ---------- 8. будильник досветки видно ----------
   const alarm = await page.evaluate(()=>{
@@ -192,7 +240,8 @@ const ok = (c, m, extra)=>{
 
   // ---------- 9. таймеры переживают сохранение ----------
   await page.evaluate(()=>{
-    world.auto.lamp.on = true; world.auto.lamp.from = 5; world.auto.lamp.to = 21;
+    world.auto.lamp.on = true; world.auto.lamp.from = 5; world.auto.lamp.to = 9;
+    world.auto.lamp.windows = [{from:5,to:9},{from:17,to:21}];
     saveNow(true); renderResumeBox();
   });
   await page.reload({ waitUntil:'domcontentloaded' });
@@ -201,10 +250,10 @@ const ok = (c, m, extra)=>{
     if (!document.getElementById('btnResume')) return { skip:true };
     document.getElementById('btnResume').click();
     const a = VG.world.auto.lamp;
-    return { skip:false, on:!!a.on, from:a.from, to:a.to };
+    return { skip:false, on:!!a.on, from:a.from, to:a.to, windows:a.windows };
   });
-  ok(!saved.skip && saved.on && saved.from === 5 && saved.to === 21,
-     'расписание света сохраняется', saved.skip ? 'баннера «Продолжить» нет' : JSON.stringify(saved));
+  ok(!saved.skip && saved.on && saved.from === 5 && saved.to === 9 && saved.windows && saved.windows.length===2 && saved.windows[1].from===17 && saved.windows[1].to===21,
+     'несколько окон расписания сохраняются', saved.skip ? 'баннера «Продолжить» нет' : JSON.stringify(saved));
 
   ok(errs.length === 0, 'ошибок в консоли нет', errs.join(' | ') || 'чисто');
   await b.close();
