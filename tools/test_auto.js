@@ -122,13 +122,14 @@ const ok = (c, m, extra)=>{
     const before=w.plants.reduce((n,p)=>n+(p.suckers||[]).filter(x=>!x.removed).length,0);
     growthTick(w,2,CROPS.tomato);
     const grown=w.plants.reduce((n,p)=>n+(p.suckers||[]).filter(x=>!x.removed&&x.leaves>0).length,0);
+    const activeBefore=w.plants.reduce((n,p)=>n+(p.suckers||[]).filter(x=>!x.removed).length,0);
     const removed=pruneSuckers(w);
     const remaining=w.plants.reduce((n,p)=>n+(p.suckers||[]).filter(x=>!x.removed).length,0);
     const cucumber=makeWorld({profile:'farm',crop:'cucumber'});
-    return {before,grown,removed,remaining,notTomato:pruneSuckers(cucumber)};
+    return {before,grown,activeBefore,removed,remaining,notTomato:pruneSuckers(cucumber)};
   });
   ok(suckers.before>0&&suckers.grown>0, 'у томата появляются растущие боковые побеги-пасынки', JSON.stringify(suckers));
-  ok(suckers.removed===suckers.before+suckers.grown-suckers.grown /* removed active count checked below */ || suckers.removed>0,
+  ok(suckers.removed===suckers.activeBefore&&suckers.removed>0,
      'пасынки доступны для отдельной обрезки', JSON.stringify(suckers));
   ok(suckers.remaining===0&&suckers.notTomato===0, 'пасынкование удаляет побеги и не применяется к огурцу', JSON.stringify(suckers));
 
