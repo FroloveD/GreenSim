@@ -2029,7 +2029,16 @@ function clearTutorTarget(){
   document.querySelectorAll('.tutor-target').forEach(el=>el.classList.remove('tutor-target'));
 }
 function tutorTarget(){
-  const selectors = ['.camBar','.speeds','[data-tab="settings"]','[data-tab="shop"]','[data-buy="thermo"]','[data-buy="sticky"]','[data-tab="greenhouse"]','#ghHeat'];
+  const phone=window.matchMedia?window.matchMedia('(max-width:720px)').matches:window.innerWidth<=720;
+  const selectors = [
+    phone?'#mobileNav [data-mobile-nav="actions"]':'.camBar',
+    '.speeds',
+    phone?'#mobileNav [data-mobile-nav="settings"]':'[data-tab="settings"]',
+    phone?'#mobileNav [data-mobile-nav="shop"]':'[data-tab="shop"]',
+    '[data-buy="thermo"]','[data-buy="sticky"]',
+    phone?'#mobileNav [data-mobile-nav="greenhouse"]':'[data-tab="greenhouse"]',
+    '#ghHeat'
+  ];
   return document.querySelector(selectors[tutorStep] || '');
 }
 function renderTutor(){
